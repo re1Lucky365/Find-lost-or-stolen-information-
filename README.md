@@ -1,3 +1,577 @@
+Restrict everything full lockdown 
+args.check#!/usr/bin/env python3
+"""Prepend matching license and copyright headers to source files and skip licensed ones."""
+services:
+  verify-manifest:
+    image: python:3.12-slim
+    container_name: adpbetty-verify-manifest
+    network_mode: "none"
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    cpus: "0.5"
+    mem_limit: 256m
+    memswap_limit: 256m
+    working_dir: /data/inbox
+    volumes:
+      - ./inbox:/data/inbox:ro
+    command: ["sha256sum", "--check", "--strict", "/data/inbox/MANIFEST.sha256"]
+
+  pipeline-ingest:
+    image: python:3.12-slim
+    container_name: adpbetty-pipeline-ingest
+    depends_on:
+      verify-manifest:
+        condition: service_completed_successfully
+    network_mode: "none"
+    user: "65534:65534"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    cpus: "2.0"
+    mem_limit: 1g
+    memswap_limit: 1g
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    volumes:
+      - ./inbox:/data/inbox:ro
+      - ./pipeline:/app/pipeline:ro
+      - ./out:/data/out:rw
+    command:
+      - python3
+      - /app/pipeline/ingest_dedup.py
+      - --input-dir
+      - /data/inbox
+      - --out-dir
+      - /data/out
+# 1. Stage sample input and generate inbox MANIFEST.sha256
+mkdir -p inbox out
+printf '{"source":"node-1","event":"sync","ts":1734139200}\n' > inbox/batch_001.jsonl
+(cd inbox && sha256sum batch_001.jsonl > MANIFEST.sha256)
+sudo chown 65534:65534 out && chmod 0750 out
+
+# 2. Run manifest verification followed by offline ingestion
+docker compose up --abort-on-container-exit
+
+# 3. Verify output checksums and confirm containers exited cleanly
+(cd out && sha256sum -c MANIFEST.sha256)
+docker compose ps -a
+printf '{"source":"node-1","event":"tampered","ts":1734139201}\n' >> inbox/batch_001.jsonl
+docker compose up --abort-on-container-exit
+
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+DEFAULT_EXCLUDE_DIRS: set[str] = {
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "node_modules",
+    "dist",
+    "build",
+    "vendor",
+}
+
+EXTENSION_TO_LANGUAGE: dict[str, str] = {
+    ".py": "python",
+    ".go": "go",
+    ".sh": "shell",
+    ".bash": "shell",
+    ".zsh": "shell",
+    ".ts": "c_style",
+    ".tsx": "c_style",
+    ".js": "c_style",
+    ".jsx": "c_style",
+    ".mjs": "c_style",
+    ".cjs": "c_style",
+}
+
+ALREADY_LICENSED_RE = re.compile(
+    r"(copyright\s+\(?c\)?|spdx-license-identifier|mit license|apache license|"
+    r"all rights reserved|proprietary and confidential|permission is hereby granted)",
+    re.IGNORECASE,
+)
+
+SHEBANG_RE = re.compile(r"^#!.*\n")
+SHELLCHECK_RE = re.compile(r"^(?:#\s*shellcheck\s+.*\n)+")
+GO_BUILD_TAG_RE = re.compile(r"^(?:(?://go:build\s+.*|//\s*\+build\s+.*)\n)+")
+
+
+def build_header_lines(license_type: str, year: int, holder: str) -> list[str]:
+    if license_type == "MIT":
+        return [
+            f"Copyright (c) {year} {holder}",
+            "SPDX-License-Identifier: MIT",
+            "Permission is hereby granted, free of charge, to any person obtaining a copy",
+            'of this software and associated documentation files (the "Software"), to deal',
+            "in the Software without restriction, including without limitation the rights",
+            "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
+            "copies of the Software, subject to the following conditions above and in LICENSE.",
+        ]
+    if license_type == "Apache-2.0":
+        return [
+            f"Copyright {year} {holder}",
+            "SPDX-License-Identifier: Apache-2.0",
+            'Licensed under the Apache License, Version 2.0 (the "License");',
+            "you may not use this file except in compliance with the License.",
+            "You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0",
+        ]
+    return [
+        f"Copyright (c) {year} {holder}. All Rights Reserved.",
+        "SPDX-License-Identifier: LicenseRef-Proprietary-Commercial",
+        "PROPRIETARY AND CONFIDENTIAL. Unauthorized copying or distribution is prohibited.",
+    ]
+
+
+def format_header_for_language(language: str, header_lines: list[str]) -> str:
+    if language in ("python", "shell"):
+        commented = "\n".join(f"# {line}" if line else "#" for line in header_lines)
+        return f"{commented}\n\n"
+    if language == "go":
+        commented = "\n".join(f"// {line}" if line else "//" for line in header_lines)
+        return f"{commented}\n\n"
+    if language == "c_style":
+        body = "\n".join(f" * {line}" if line else " *" for line in header_lines)
+        return f"/**\n{body}\n */\n\n"
+    raise ValueError(f"Unsupported language family: {language}")
+
+
+def is_already_licensed(content: str, scan_prefix_chars: int = 2000) -> bool:
+    return bool(ALREADY_LICENSED_RE.search(content[:scan_prefix_chars]))
+
+
+def find_insertion_offset(content: str, language: str) -> int:
+    """Compute character offset after shebangs or Go build tags so directives remain valid."""
+    pos = 0
+    if content.startswith("\ufeff"):
+        pos = 1
+
+    rest = content[pos:]
+    if language in ("python", "shell"):
+        m_shebang = SHEBANG_RE.match(rest)
+        if m_shebang:
+            pos += m_shebang.end()
+            rest = content[pos:]
+        if language == "shell":
+            m_sc = SHELLCHECK_RE.match(rest)
+            if m_sc:
+                pos += m_sc.end()
+    elif language == "go":
+        m_build = GO_BUILD_TAG_RE.match(rest)
+        if m_build:
+            pos += m_build.end()
+
+    return pos
+
+
+def prepend_header_to_text(content: str, language: str, header_block: str) -> str:
+    idx = find_insertion_offset(content, language)
+    prefix = content[:idx]
+    suffix = content[idx:].lstrip("\r\n")
+    if prefix and not prefix.endswith("\n"):
+        prefix += "\n"
+    if suffix:
+        return f"{prefix}{header_block}{suffix}\n"
+    return f"{prefix}{header_block.rstrip()}\n"
+
+
+def iter_target_files(root: Path, exclude_dirs: set[str]) -> list[tuple[Path, str]]:
+    targets: list[tuple[Path, str]] = []
+    if root.is_file():
+        lang = EXTENSION_TO_LANGUAGE.get(root.suffix.lower())
+        return [(root, lang)] if lang else []
+
+    for dirpath, dirnames, filenames in os_walk_sorted(root, exclude_dirs):
+        _ = dirpath
+        dirnames[:] = [d for d in dirnames if d not in exclude_dirs and not (Path(dirpath) / d).is_symlink()]
+        for fname in sorted(filenames):
+            fpath = Path(dirpath) / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            lang = EXTENSION_TO_LANGUAGE.get(fpath.suffix.lower())
+            if lang:
+                targets.append((fpath, lang))
+    return targets
+
+
+def os_walk_sorted(root: Path, exclude_dirs: set[str]):
+    import os
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d not in exclude_dirs)
+        yield current_root, dirs, files
+
+
+def process_directory(
+    root: Path,
+    license_type: str,
+    year: int,
+    holder: str,
+    exclude_dirs: set[str],
+    dry_run: bool = False,
+    check_only: bool = False,
+) -> tuple[int, int]:
+    header_lines = build_header_lines(license_type=license_type, year=year, holder=holder)
+    updated_count = 0
+    skipped_count = 0
+
+    for fpath, language in iter_target_files(root, exclude_dirs):
+        raw_content = fpath.read_text(encoding="utf-8")
+        if is_already_licensed(raw_content):
+            skipped_count += 1
+            print(f"[SKIP] Already licensed: {fpath}")
+            continue
+
+        header_block = format_header_for_language(language, header_lines)
+        new_content = prepend_header_to_text(raw_content, language, header_block)
+        updated_count += 1
+
+        if dry_run or check_only:
+            mode_label = "CHECK" if check_only else "DRY-RUN"
+            print(f"[{mode_label}] Missing header: {fpath}")
+        else:
+            fpath.write_text(new_content, encoding="utf-8")
+            print(f"[UPDATED] Prepended {license_type} header: {fpath}")
+
+    return updated_count, skipped_count
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Prepend license/copyright headers to Python, Go, shell, and JS/TS files."
+    )
+    parser.add_argument("root", type=Path, help="Target file or repository directory")
+    parser.add_argument(
+        "--license",
+        choices=["MIT", "Apache-2.0", "Proprietary-Commercial"],
+        default="MIT",
+        help="License header profile",
+    )
+    parser.add_argument("--year", type=int, default=2026, help="Copyright year")
+    parser.add_argument(
+        "--holder",
+        default="Robert Edward Evans / WK Precision Enterprise LLC",
+        help="Copyright / rights holder",
+    )
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Additional directory name to exclude (repeatable)",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Exit with code 1 if any target files lack a license header",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if not args.root.exists():
+        print(f"Error: path does not exist: {args.root}", file=sys.stderr)
+        return 1
+
+    excludes = set(DEFAULT_EXCLUDE_DIRS) | set(args.exclude_dir)
+    updated, skipped = process_directory(
+        root=args.root,
+        license_type=args.license,
+        year=args.year,
+        holder=args.holder,
+        exclude_dirs=excludes,
+        dry_run=args.dry_run,
+        check_only=args.check,
+    )
+    print(f"Summary: updated={updated}, skipped={skipped}")
+    if args.check and updated > 0:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+0#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, SHA-256 hashes, and baseline drift."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MANIFEST_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def load_baseline_entries(baseline_path: Path, root: Path) -> list[dict]:
+    """Load expected items from a SHA-256 manifest or CSV file."""
+    if not baseline_path.is_file():
+        raise FileNotFoundError(f"Baseline file does not exist: {baseline_path}")
+
+    entries: list[dict] = []
+    if baseline_path.suffix.lower() == ".csv":
+        with baseline_path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            for idx, row in enumerate(reader, start=1):
+                clean_row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+                digest = (
+                    clean_row.get("sha256")
+                    or clean_row.get("sha256_digest")
+                    or clean_row.get("expected_sha256")
+                    or ""
+                ).lower()
+                raw_path = (
+                    clean_row.get("path")
+                    or clean_row.get("file_path")
+                    or clean_row.get("identifier")
+                    or clean_row.get("rule_id")
+                    or f"csv_row_{idx}"
+                )
+                resolved_path = str((root / raw_path).resolve()) if not Path(raw_path).is_absolute() else str(Path(raw_path).resolve())
+                entries.append({
+                    "source_ref": raw_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest if SHA256_RE.match(digest) else "",
+                })
+    else:
+        for line_no, raw_line in enumerate(baseline_path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = MANIFEST_LINE_RE.match(line)
+            if match:
+                digest, rel_path = match.group(1).lower(), match.group(2).strip()
+                resolved_path = str((root / rel_path).resolve()) if not Path(rel_path).is_absolute() else str(Path(rel_path).resolve())
+                entries.append({
+                    "source_ref": rel_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest,
+                })
+            else:
+                entries.append({
+                    "source_ref": f"manifest_line_{line_no}",
+                    "resolved_path": "",
+                    "expected_sha256": "",
+                    "parse_error": f"Unrecognized manifest line: {line}",
+                })
+    return entries
+
+
+def compare_against_baseline(records: list[dict], baseline_entries: list[dict], root: Path) -> list[dict]:
+    """Return drift records for missing or digest-changed items."""
+    by_resolved_path: dict[str, dict] = {}
+    by_basename: dict[str, list[dict]] = {}
+    all_observed_digests: set[str] = set()
+
+    for rec in records:
+        if rec.get("kind") not in ("file", "archive"):
+            continue
+        p = Path(rec["path"])
+        resolved = str(p.resolve())
+        by_resolved_path[resolved] = rec
+        by_basename.setdefault(p.name, []).append(rec)
+        if rec.get("sha256"):
+            all_observed_digests.add(rec["sha256"].lower())
+
+    drift_events: list[dict] = []
+    seen_events: set[tuple[str, str, str]] = set()
+
+    for item in baseline_entries:
+        source_ref = item["source_ref"]
+        expected_sha = item.get("expected_sha256", "")
+        resolved_path = item.get("resolved_path", "")
+
+        matched_rec = by_resolved_path.get(resolved_path) if resolved_path else None
+        i64
+128
+64
+1734139200
 #!/usr/bin/env python3
 """Prepend matching license and copyright headers to source files and skip licensed ones."""
 
@@ -26745,480 +27319,4 @@ def step_1_generate_manifest():
                     for byte_block in iter(lambda: f.read(65536), b""):
                         sha256_hash.update(byte_block)
                 manifest_data["files"].append({
-                    "path": str(path.relative_to(WORKSPACE_DIR)),
-                    "sha256": sha256_hash.hexdigest(),
-                    "size_bytes": path.stat().st_size
-                })
-            except Exception as e:
-                print(f"[!] Error hashing {path.name}: {e}")
-
-    MANIFEST_OUTPUT.write_text(json.dumps(manifest_data, indent=4), encoding="utf-8")
-    print(f"    -> Manifest written to {MANIFEST_OUTPUT.name}")
-
-    # GPG Detached Signature
-    print("    -> Signing manifest with GPG...")
-    sig_result = subprocess.run(["gpg", "--detach-sign", "--armor", str(MANIFEST_OUTPUT)], capture_output=True, text=True)
-    if sig_result.returncode == 0:
-        print("    -> GPG signature generated successfully (.asc)")
-    else:
-        print(f"    -> [!] GPG warning: {sig_result.stderr.strip()}")
-
-def step_2_create_zstd_archive() -> Path:
-    print("\n[+] STEP 2: Creating compressed Zstandard backup archive...")
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    archive_name = f"master_hub_archive_{timestamp_str}.tar.zst"
-    archive_path = BACKUP_DIR / archive_name
-
-    # Create tar.zst archive using system tar + zstd
-    cmd = [
-        "tar", "--zstd", "-cvf", str(archive_path),
-        "--exclude=.git", "--exclude=backups", "--exclude=venv", "--exclude=.venv",
-        "-C", str(WORKSPACE_DIR.parent), WORKSPACE_DIR.name
-    ]
-    
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode == 0:
-        print(f"    -> Archive created successfully: {archive_name}")
-        return archive_path
-    else:
-        print(f"[-] Error creating archive: {result.stderr.strip()}", file=sys.stderr)
-        sys.exit(1)
-
-def step_3_pin_to_networks(archive_path: Path):
-    print("\n[+] STEP 3: Orchestrating multi-node IPFS pinning (Local, Pinata, web3.storage)...")
-    
-    # 1. Local IPFS
-    local_result = {"status": "skipped"}
-    try:
-        with open(archive_path, "rb") as f:
-            res = requests.post(f"{IPFS_API_URL}/add", files={"file": (archive_path.name, f)}, params={"pin": "true"}, timeout=300)
-            if res.status_code == 200:
-                data = res.json()
-                local_result = {"status": "success", "cid": data.get("Hash"), "size": data.get("Size")}
-                print(f"    -> Local IPFS Pinned: {data.get('Hash')}")
-            else:
-                local_result = {"status": "error", "message": res.text.strip()}
-    except Exception as e:
-        local_result = {"status": "offline", "message": str(e)}
-        print("    -> Local IPFS daemon offline (skipping local node)")
-
-    # 2. Pinata Cloud
-    pinata_result = {"status": "skipped"}
-    if PINATA_JWT:
-        try:
-            with open(archive_path, "rb") as f:
-                res = requests.post(
-                    "https://api.pinata.cloud/pinning/pinFileToIPFS",
-                    headers={"Authorization": f"Bearer {PINATA_JWT}"},
-                    files={"file": (archive_path.name, f)},
-                    data={"pinataMetadata": json.dumps({"name": archive_path.name})},
-                    timeout=600
-                )
-                if res.status_code == 200:
-                    data = res.json()
-                    pinata_result = {"status": "success", "cid": data.get("IpfsHash")}
-                    print(f"    -> Pinata Cloud Pinned: {data.get('IpfsHash')}")
-                else:
-                    pinata_result = {"status": "error", "message": res.text.strip()}
-        except Exception as e:
-            pinata_result = {"status": "error", "message": str(e)}
-    else:
-        print("    -> Pinata JWT not configured (skipping)")
-
-    # 3. web3.storage
-    web3_result = {"status": "skipped"}
-    if WEB3_TOKEN:
-        try:
-            with open(archive_path, "rb") as f:
-                res = requests.post(
-                    "https://api.web3.storage/upload",
-                    headers={"Authorization": f"Bearer {WEB3_TOKEN}", "X-Name": archive_path.name},
-                    data=f,
-                    timeout=600
-                )
-                if res.status_code in (200, 201):
-                    data = res.json()
-                    web3_result = {"status": "success", "cid": data.get("cid")}
-                    print(f"    -> web3.storage Uploaded: {data.get('cid')}")
-                else:
-                    web3_result = {"status": "error", "message": res.text.strip()}
-        except Exception as e:
-            web3_result = {"status": "error", "message": str(e)}
-    else:
-        print("    -> web3.storage token not configured (skipping)")
-
-    # Update Unified Manifest
-    manifest = []
-    if UNIFIED_MANIFEST.exists():
-        try:
-            manifest = json.loads(UNIFIED_MANIFEST.read_text(encoding="utf-8"))
-        except Exception:
-            manifest = []
-
-    record = {
-        "filename": archive_path.name,
-        "timestamp_utc": datetime.utcnow().isoformat() + "Z",
-        "targets": {
-            "local_ipfs": local_result,
-            "pinata": pinata_result,
-            "web3_storage": web3_result
-        }
-    }
-    manifest.append(record)
-    UNIFIED_MANIFEST.write_text(json.dumps(manifest, indent=4), encoding="utf-8")
-    print(f"    -> Unified manifest updated: {UNIFIED_MANIFEST.name}")
-
-def main():
-    print("==================================================================")
-    print("       MASTER ZERO-TRUST BACKUP & ORCHESTRATION PIPELINE          ")
-    print("==================================================================")
-    step_1_generate_manifest()
-    archive_path = step_2_create_zstd_archive()
-    step_3_pin_to_networks(archive_path)
-    print("\n[+] Master orchestration completed successfully!\n")
-
-if __name__ == "__main__":
-    main()
-
-How to Run and Automate It
- * Test the Master Orchestrator manually:
-   python3 scripts/master_orchestrator.py
-
- * Update your Systemd Service file (~/.config/systemd/user/unified-backup.service) to point to this master script:
-   [Unit]
-Description=Master Zero-Trust Backup Orchestrator Service
-After=network.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/home/username/master-hub
-ExecStart=/usr/bin/python3 /home/username/master-hub/scripts/master_orchestrator.py
-
-Environment="PINATA_JWT=your_actual_pinata_jwt_here"
-Environment="WEB3_STORAGE_TOKEN=your_actual_web3_token_here"
-Environment="IPFS_API_URL=http://127.0.0.1:5001/api/v0"
-
-[Install]
-WantedBy=default.target
-
- * Reload systemd and trigger:
-   systemctl --user daemon-reload
-systemctl --user start unified-backup.service
-
-To fully automate your entire end-to-end zero-trust architecture—from cryptographic manifest generation and Zstandard compression to multi-node IPFS, Pinata, and web3.storage archiving—you can consolidate everything into a single master orchestration script: scripts/master_orchestrator.py.
-This script executes the complete sequence automatically in one atomic run, ensuring zero manual intervention is required.
-Master Orchestration Script (scripts/master_orchestrator.py)
-Save this script in your repository under scripts/master_orchestrator.py:
-#!/usr/bin/env python3
-# ==============================================================================
-# Script Name: scripts/master_orchestrator.py
-# Description: Fully automates the zero-trust backup pipeline:
-#              1. Generates SHA-256 cryptographic manifest & GPG signature
-#              2. Creates a compressed Zstandard (.tar.zst) archive
-#              3. Uploads & pins archive across Local IPFS, Pinata, and web3.storage
-# ==============================================================================
-
-import os
-import sys
-import json
-import shutil
-import hashlib
-import subprocess
-from pathlib import Path
-from datetime import datetime
-import requests
-
-WORKSPACE_DIR = Path(__file__).resolve().parent.parent
-BACKUP_DIR = WORKSPACE_DIR / "backups"
-MANIFEST_OUTPUT = WORKSPACE_DIR / "evidence_manifest.json"
-UNIFIED_MANIFEST = WORKSPACE_DIR / "unified_backup_manifest.json"
-
-# API Endpoints & Tokens from Environment
-IPFS_API_URL = os.getenv("IPFS_API_URL", "http://127.0.0.1:5001/api/v0")
-PINATA_JWT = os.getenv("PINATA_JWT", "")
-WEB3_TOKEN = os.getenv("WEB3_STORAGE_TOKEN", "")
-
-def step_1_generate_manifest():
-    print("\n[+] STEP 1: Generating cryptographic SHA-256 manifest...")
-    timestamp_utc = datetime.utcnow().isoformat() + "Z"
-    manifest_data = {
-        "timestamp_utc": timestamp_utc,
-        "workspace_root": str(WORKSPACE_DIR),
-        "files": []
-    }
-    
-    excluded_dirs = {".git", "venv", ".venv", "__pycache__", "local_vector_db", "backups", "node_modules"}
-    
-    for path in sorted(WORKSPACE_DIR.rglob("*")):
-        if any(part in excluded_dirs for part in path.parts):
-            continue
-        if path.is_file() and path.name not in ["evidence_manifest.json", "unified_backup_manifest.json"]:
-            try:
-                sha256_hash = hashlib.sha256()
-                with open(path, "rb") as f:
-                    for byte_block in iter(lambda: f.read(65536), b""):
-                        sha256_hash.update(byte_block)
-                manifest_data["files"].append({
-                    "path": str(path.relative_to(WORKSPACE_DIR)),
-                    "sha256": sha256_hash.hexdigest(),
-                    "size_bytes": path.stat().st_size
-                })
-            except Exception as e:
-                print(f"[!] Error hashing {path.name}: {e}")
-
-    MANIFEST_OUTPUT.write_text(json.dumps(manifest_data, indent=4), encoding="utf-8")
-    print(f"    -> Manifest written to {MANIFEST_OUTPUT.name}")
-
-    # GPG Detached Signature
-    print("    -> Signing manifest with GPG...")
-    sig_result = subprocess.run(["gpg", "--detach-sign", "--armor", str(MANIFEST_OUTPUT)], capture_output=True, text=True)
-    if sig_result.returncode == 0:
-        print("    -> GPG signature generated successfully (.asc)")
-    else:
-        print(f"    -> [!] GPG warning: {sig_result.stderr.strip()}")
-
-def step_2_create_zstd_archive() -> Path:
-    print("\n[+] STEP 2: Creating compressed Zstandard backup archive...")
-    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    timestamp_str = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-    archive_name = f"master_hub_archive_{timestamp_str}.tar.zst"
-    archive_path = BACKUP_DIR / archive_name
-
-    # Create tar.zst archive using system tar + zstd
-    cmd = [
-        "tar", "--zstd", "-cvf", str(archive_path),
-        "--exclude=.git", "--exclude=backups", "--exclude=venv", "--exclude=.venv",
-        "-C", str(WORKSPACE_DIR.parent), WORKSPACE_DIR.name
-    ]
-    
-    result = subprocess.run(cmd, capture_output=True, text=True)
-    if result.returncode == 0:
-        print(f"    -> Archive created successfully: {archive_name}")
-        return archive_path
-    else:
-        print(f"[-] Error creating archive: {result.stderr.strip()}", file=sys.stderr)
-        sys.exit(1)
-
-def step_3_pin_to_networks(archive_path: Path):
-    print("\n[+] STEP 3: Orchestrating multi-node IPFS pinning (Local, Pinata, web3.storage)...")
-    
-    # 1. Local IPFS
-    local_result = {"status": "skipped"}
-    try:
-        with open(archive_path, "rb") as f:
-            res = requests.post(f"{IPFS_API_URL}/add", files={"file": (archive_path.name, f)}, params={"pin": "true"}, timeout=300)
-            if res.status_code == 200:
-                data = res.json()
-                local_result = {"status": "success", "cid": data.get("Hash"), "size": data.get("Size")}
-                print(f"    -> Local IPFS Pinned: {data.get('Hash')}")
-            else:
-                local_result = {"status": "error", "message": res.text.strip()}
-    except Exception as e:
-        local_result = {"status": "offline", "message": str(e)}
-        print("    -> Local IPFS daemon offline (skipping local node)")
-
-    # 2. Pinata Cloud
-    pinata_result = {"status": "skipped"}
-    if PINATA_JWT:
-        try:
-            with open(archive_path, "rb") as f:
-                res = requests.post(
-                    "https://api.pinata.cloud/pinning/pinFileToIPFS",
-                    headers={"Authorization": f"Bearer {PINATA_JWT}"},
-                    files={"file": (archive_path.name, f)},
-                    data={"pinataMetadata": json.dumps({"name": archive_path.name})},
-                    timeout=600
-                )
-                if res.status_code == 200:
-                    data = res.json()
-                    pinata_result = {"status": "success", "cid": data.get("IpfsHash")}
-                    print(f"    -> Pinata Cloud Pinned: {data.get('IpfsHash')}")
-                else:
-                    pinata_result = {"status": "error", "message": res.text.strip()}
-        except Exception as e:
-            pinata_result = {"status": "error", "message": str(e)}
-    else:
-        print("    -> Pinata JWT not configured (skipping)")
-
-    # 3. web3.storage
-    web3_result = {"status": "skipped"}
-    if WEB3_TOKEN:
-        try:
-            with open(archive_path, "rb") as f:
-                res = requests.post(
-                    "https://api.web3.storage/upload",
-                    headers={"Authorization": f"Bearer {WEB3_TOKEN}", "X-Name": archive_path.name},
-                    data=f,
-                    timeout=600
-                )
-                if res.status_code in (200, 201):
-                    data = res.json()
-                    web3_result = {"status": "success", "cid": data.get("cid")}
-                    print(f"    -> web3.storage Uploaded: {data.get('cid')}")
-                else:
-                    web3_result = {"status": "error", "message": res.text.strip()}
-        except Exception as e:
-            web3_result = {"status": "error", "message": str(e)}
-    else:
-        print("    -> web3.storage token not configured (skipping)")
-
-    # Update Unified Manifest
-    manifest = []
-    if UNIFIED_MANIFEST.exists():
-        try:
-            manifest = json.loads(UNIFIED_MANIFEST.read_text(encoding="utf-8"))
-        except Exception:
-            manifest = []
-
-    record = {
-        "filename": archive_path.name,
-        "timestamp_utc": datetime.utcnow().isoformat() + "Z",
-        "targets": {
-            "local_ipfs": local_result,
-            "pinata": pinata_result,
-            "web3_storage": web3_result
-        }
-    }
-    manifest.append(record)
-    UNIFIED_MANIFEST.write_text(json.dumps(manifest, indent=4), encoding="utf-8")
-    print(f"    -> Unified manifest updated: {UNIFIED_MANIFEST.name}")
-
-def main():
-    print("==================================================================")
-    print("       MASTER ZERO-TRUST BACKUP & ORCHESTRATION PIPELINE          ")
-    print("==================================================================")
-    step_1_generate_manifest()
-    archive_path = step_2_create_zstd_archive()
-    step_3_pin_to_networks(archive_path)
-    print("\n[+] Master orchestration completed successfully!\n")
-
-if __name__ == "__main__":
-    main()
-
-How to Run and Automate It
- * Test the Master Orchestrator manually:
-   python3 scripts/master_orchestrator.py
-
- * Update your Systemd Service file (~/.config/systemd/user/unified-backup.service) to point to this master script:
-   [Unit]
-Description=Master Zero-Trust Backup Orchestrator Service
-After=network.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/home/username/master-hub
-ExecStart=/usr/bin/python3 /home/username/master-hub/scripts/master_orchestrator.py
-
-Environment="PINATA_JWT=your_actual_pinata_jwt_here"
-Environment="WEB3_STORAGE_TOKEN=your_actual_web3_token_here"
-Environment="IPFS_API_URL=http://127.0.0.1:5001/api/v0"
-
-[Install]
-WantedBy=default.target
-
- * Reload systemd and trigger:
-   systemctl --user daemon-reload
-systemctl --user start unified-backup.service
-
-orchestrator.py[Unit]
-Description=Master Zero-Trust Backup Orchestrator Service
-After=network.target
-
-[Service]
-Type=oneshot
-WorkingDirectory=/home/username/master-hub
-ExecStart=/usr/bin/python3 /home/username/master-hub/scripts/master_orchestrator.py
-
-Environment="PINATA_JWT=your_actual_pinata_jwt_here"
-Environment="WEB3_STORAGE_TOKEN=your_actual_web3_token_here"
-Environment="IPFS_API_URL=http://127.0.0.1:5001/api/v0"
-
-[Install]
-WantedBy=default.target
-systemctl --user daemon-reload
-systemctl --user start unified-backup.service
-#!/usr/bin/env python3
-# ==============================================================================
-# Script Name: scripts/master_orchestrator.py
-# Description: Fully automates the zero-trust backup pipeline:
-#              1. Generates SHA-256 cryptographic manifest & GPG signature
-#              2. Creates a compressed Zstandard (.tar.zst) archive
-#              3. Uploads & pins archive across Local IPFS, Pinata, and web3.storage
-# ==============================================================================
-
-import os
-import sys
-import json
-import shutil
-import hashlib
-import subprocess
-from pathlib import Path
-from datetime import datetime
-import requests
-
-WORKSPACE_DIR = Path(__file__).resolve().parent.parent
-BACKUP_DIR = WORKSPACE_DIR / "backups"
-MANIFEST_OUTPUT = WORKSPACE_DIR / "evidence_manifest.json"
-UNIFIED_MANIFEST = WORKSPACE_DIR / "unified_backup_manifest.json"
-
-# API Endpoints & Tokens from Environment
-IPFS_API_URL = os.getenv("IPFS_API_URL", "http://127.0.0.1:5001/api/v0")
-PINATA_JWT = os.getenv("PINATA_JWT", "")
-WEB3_TOKEN = os.getenv("WEB3_STORAGE_TOKEN", "")
-
-def step_1_generate_rclone sync ~/backups/ encrypted-vault:protected-evidence --checksum --fast-list
-git tag -s -m "Immutable legal and technical archive snapshot - Verified" evidence-v1.0
-git push origin main --tags
-git config --global commit.gpgsign true
-git config --global user.signingkey YOUR_GPG_KEY_ID
-To fully automate your entire end-to-end zero-trust architecture—from cryptographic manifest generation and Zstandard compression to multi-node IPFS, Pinata, and web3.storage archiving—you can consolidate everything into a single master orchestration script: scripts/master_orchestrator.py.
-This script executes the complete sequence automatically in one atomic run, ensuring zero manual intervention is required.
-Master Orchestration Script (scripts/master_orchestrator.py)
-Save this script in your repository under scripts/master_orchestrator.py:
-#!/usr/bin/env python3
-# ==============================================================================
-# Script Name: scripts/master_orchestrator.py
-# Description: Fully automates the zero-trust backup pipeline:
-#              1. Generates SHA-256 cryptographic manifest & GPG signature
-#              2. Creates a compressed Zstandard (.tar.zst) archive
-#              3. Uploads & pins archive across Local IPFS, Pinata, and web3.storage
-# ==============================================================================
-
-import os
-import sys
-import json
-import shutil
-import hashlib
-import subprocess
-from pathlib import Path
-from datetime import datetime
-import requests
-
-WORKSPACE_DIR = Path(__file__).resolve().parent.parent
-BACKUP_DIR = WORKSPACE_DIR / "backups"
-MANIFEST_OUTPUT = WORKSPACE_DIR / "evidence_manifest.json"
-UNIFIED_MANIFEST = WORKSPACE_DIR / "unified_backup_manifest.json"
-
-# API Endpoints & Tokens from Environment
-IPFS_API_URL = os.getenv("IPFS_API_URL", "http://127.0.0.1:5001/api/v0")
-PINATA_JWT = os.getenv("PINATA_JWT", "")
-WEB3_TOKEN = os.getenv("WEB3_STORAGE_TOKEN", "")
-
-def step_1_generate_manifest():
-    print("\n[+] STEP 1: Generating cryptographic SHA-256 manifest...")
-    timestamp_utc = datetime.utcnow().isoformat() + "Z"
-    manifest_data = {
-        "timestamp_utc": timestamp_utc,
-        "workspace_root": str(WORKSPACE_DIR),
-        "files": []
-    }
-    
-    excluded_dirs = {".git", "venv", ".venv", "__pycache__", "local_vector_db", "backups", "node_modules"}
-    
-    for path in sorted(WORKSPACE_DIR.rglob("*")):
-        if any(part in excluded_dirs for part in path.parts):
-            continue
-        if path.is_file() and path.name not in ["evidence_manifest.json", "unified_backup_manifest.json"]:
-            try:
-                sha256_has
+                    "path": str(path.relative_to(WORKSPA
