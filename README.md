@@ -1,3 +1,6952 @@
+[
+  {
+    "credential_id": "LIC-DANCING-DOLLS-VS-JACKSON-2026",
+    "credential_category": "license",
+    "subject_id": "Dancing Dolls vs Jackson",
+    "subject_domain": "hollywood_entertainment",
+    "grant_code": "EXCLUSIVE_AUTHORSHIP_AND_IP_OWNERSHIP",
+    "scope": "all_code_music_visuals_and_media",
+    "issuer": "Robert-Edward-Evans-Root-Authority",
+    "status": "active"
+  },
+  {
+    "credential_id": "BDG-DANCING-DOLLS-VS-JACKSON-2026",
+    "credential_category": "badge",
+    "subject_id": "Dancing Dolls vs Jackson",
+    "subject_domain": "youtube_channel",
+    "grant_code": "OFFICIAL_OWNER_ATTESTATION",
+    "scope": "global_asset_verification",
+    "issuer": "adpBetty-Governance-CA",
+    "status": "active"
+  }
+]
+--- a/pipelines/truth_finder_audit.py
++++ b/pipelines/truth_finder_audit.py
+@@ -16,6 +16,7 @@
+ 
+ PROTECTED_ASSETS = (
+     "Dollhouse",
++    "Dancing Dolls vs Jackson",
+     "yt-sponsor-monitor-hub",
+     "sovereign-global-law-hub",
+     "Brandy-lynn-snyder-studio",
+git apply <<'EOF'
+--- a/pipelines/truth_finder_audit.py
++++ b/pipelines/truth_finder_audit.py
+@@ -16,6 +16,7 @@
+ 
+ PROTECTED_ASSETS = (
+     "Dollhouse",
++    "Dancing Dolls vs Jackson",
+     "yt-sponsor-monitor-hub",
+     "sovereign-global-law-hub",
+     "Brandy-lynn-snyder-studio",
+EOF
+
+make truth-audit
+make verify-manifest
+--- a/pipelines/truth_finder_audit.py
++++ b/pipelines/truth_finder_audit.py
+@@ -16,6 +16,7 @@
+ 
+ PROTECTED_ASSETS = (
+     "Dollhouse",
++    "Dancing Dolls vs Jackson",
+     "yt-sponsor-monitor-hub",
+     "sovereign-global-law-hub",
+     "Brandy-lynn-snyder-studio",
+@@ -126,6 +127,25 @@
+                     "detected_act": f"{cred['credential_category']} '{cred_id}' for '{cred['subject_id']}' is in '{cred['status']}' state.",
+                 }
+             )
++
++    # Rule 5: Catch any PROTECTED_ASSETS entry missing an active governance credential
++    active_subjects = {
++        subj_id for (subj_id, _category), creds in active_creds.items() if creds
++    }
++    for asset in PROTECTED_ASSETS:
++        if asset not in active_subjects:
++            candidates.append(
++                {
++                    "finding_id": f"TF-PROT-MISS-{evidence_digest({'asset': asset})[:12]}",
++                    "rule_code": "MISSING_MASTER_KEY_ATTESTATION",
++                    "severity": "high",
++                    "subject_id": asset,
++                    "subject_domain": "governance_credentials",
++                    "evidence_hash_sha256": evidence_digest({"protected_asset": asset}),
++                    "verdict": "CAUGHT_IN_THE_ACT",
++                    "detected_act": f"Protected asset '{asset}' has no active governance credential (master key, badge, permission, or license).",
++                }
++            )
+ 
+     inserted = 0
+     for item in candidates:
+git apply <<'EOF'
+--- a/pipelines/truth_finder_audit.py
++++ b/pipelines/truth_finder_audit.py
+@@ -16,6 +16,7 @@
+ 
+ PROTECTED_ASSETS = (
+     "Dollhouse",
++    "Dancing Dolls vs Jackson",
+     "yt-sponsor-monitor-hub",
+     "sovereign-global-law-hub",
+     "Brandy-lynn-snyder-studio",
+@@ -126,6 +127,25 @@
+                     "detected_act": f"{cred['credential_category']} '{cred_id}' for '{cred['subject_id']}' is in '{cred['status']}' state.",
+                 }
+             )
++
++    # Rule 5: Catch any PROTECTED_ASSETS entry missing an active governance credential
++    active_subjects = {
++        subj_id for (subj_id, _category), creds in active_creds.items() if creds
++    }
++    for asset in PROTECTED_ASSETS:
++        if asset not in active_subjects:
++            candidates.append(
++                {
++                    "finding_id": f"TF-PROT-MISS-{evidence_digest({'asset': asset})[:12]}",
++                    "rule_code": "MISSING_MASTER_KEY_ATTESTATION",
++                    "severity": "high",
++                    "subject_id": asset,
++                    "subject_domain": "governance_credentials",
++                    "evidence_hash_sha256": evidence_digest({"protected_asset": asset}),
++                    "verdict": "CAUGHT_IN_THE_ACT",
++                    "detected_act": f"Protected asset '{asset}' has no active governance credential (master key, badge, permission, or license).",
++                }
++            )
+ 
+     inserted = 0
+     for item in candidates:
+EOF
+
+make truth-audit
+make verify-manifest
+pytest -v
+def test_protected_assets_missing_credential_triggers_attestation(isolated_truth_hub):
+    staging_dir, store_dir = isolated_truth_hub
+
+    # Stage a single active credential so non-covered PROTECTED_ASSETS entries are caught
+    payload = [
+        {
+            "credential_id": "LIC-DOLLHOUSE-MASTER-2026",
+            "credential_category": "license",
+            "subject_id": "Dollhouse",
+            "subject_domain": "hollywood_entertainment",
+            "grant_code": "EXCLUSIVE_AUTHORSHIP_AND_IP_OWNERSHIP",
+            "scope": "all_code_music_visuals_and_media",
+            "issuer": "Robert-Edward-Evans-Root-Authority",
+            "status": "active",
+        }
+    ]
+    (staging_dir / "dollhouse_license.json").write_text(json.dumps(payload), encoding="utf-8")
+
+    pipeline.run_ingestion()
+    new_findings = truth_finder.run_truth_finder()
+
+    expected_missing = [
+        asset for asset in truth_finder.PROTECTED_ASSETS if asset != "Dollhouse"
+    ]
+    assert len(expected_missing) >= 1
+    assert new_findings == len(expected_missing)
+
+    conn = sqlite3.connect(store_dir / "adpbetty_yt_monitor.db")
+    rows = conn.execute(
+        """
+        SELECT subject_id, rule_code, verdict
+        FROM truth_finder_caught_in_the_act
+        WHERE rule_code = 'MISSING_MASTER_KEY_ATTESTATION'
+        """
+    ).fetchall()
+    conn.close()
+
+    flagged_subjects = {row[0] for row in rows}
+    assert flagged_subjects == set(expected_missing)
+    assert all(row[1] == "MISSING_MASTER_KEY_ATTESTATION" for row in rows)
+    assert all(row[2] == "CAUGHT_IN_THE_ACT" for row in rows)
+
+    report_csv = (store_dir / "truth_finder_forensic_report.csv").read_text(encoding="utf-8")
+    for asset in expected_missing:
+        assert asset in report_csv
+PYTHONPATH=. pytest -v tests/test_truth_finder_audit.py
+make verify-all
+audit.pyHttps://www.xnxx.com/video-1f2ynv78/oh_my_god_you_cum_in_me_i_can_feel_every_drop_of_your_cum_draining_deep_inside_my_pussy_bed_sharing_step_fantasy_getting_fucked_hard_hijab_arab_hardcore_extreme_pov_close_ups_bbc_black_cock_fat_pornstar_big_tits_bbw_ssbbw_milf_older_plump_pussy
+Yes everything all in one way in no way out platforms and global data pipelines#!/usr/bin/env bash
+set -euo pipefail
+
+OWNER="${GITHUB_OWNER:-re1Lucky365}"
+REPOS=("sovereign-global-law-hub" "yt-sponsor-monitor-hub")
+OUT_DIR="${OUT_DIR:-./governance-export-$(date -u +%Y%m%dT%H%M%SZ)}"
+SIGN_MODE="${SIGN_MODE:-auto}" # auto | ssh | gpg | none
+SIGN_KEY="${SIGN_KEY:-}"        # SSH key path/ident or GPG key ID
+
+mkdir -p "$OUT_DIR/snapshots"
+
+INVENTORY_JSONL="$OUT_DIR/governance_records.jsonl"
+MANIFEST_FILE="$OUT_DIR/GOVERNANCE_MANIFEST.sha256"
+: > "$INVENTORY_JSONL"
+: > "$MANIFEST_FILE"
+
+append_record() {
+  local repo="$1"
+  local category="$2"
+  local source="$3"
+  local detail="$4"
+  python3 - "$OWNER" "$repo" "$category" "$source" "$detail" >> "$INVENTORY_JSONL" <<'PY'
+import hashlib, json, sys
+
+owner, repo, category, source, detail = sys.argv[1:]
+payload = {
+    "owner": owner,
+    "repo": repo,
+    "category": category,
+    "source": source,
+    "detail": detail,
+}
+canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+payload["record_sha256"] = hashlib.sha256(canonical).hexdigest()
+print(json.dumps(payload, sort_keys=True))
+PY
+}
+
+for repo in "${REPOS[@]}"; do
+  repo_dir="${REPO_BASE_DIR:-.}/$repo"
+  snap_file="$OUT_DIR/snapshots/${repo}_governance.txt"
+  : > "$snap_file"
+
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    meta_json="$(gh api "repos/$OWNER/$repo" --jq '{owner:.owner.login,license:.license.spdx_id,permissions:.permissions,default_branch:.default_branch}' 2>/dev/null || true)"
+    if [[ -n "$meta_json" ]]; then
+      printf "API_META %s\n" "$meta_json" >> "$snap_file"
+      append_record "$repo" "permissions_and_license" "gh_api:repos/$OWNER/$repo" "$meta_json"
+    fi
+    keys_json="$(gh repo deploy-key list -R "$OWNER/$repo" --json id,title,readOnly,createdAt 2>/dev/null || true)"
+    if [[ -n "$keys_json" && "$keys_json" != "[]" ]]; then
+      printf "DEPLOY_KEYS %s\n" "$keys_json" >> "$snap_file"
+      append_record "$repo" "master_keys" "gh_api:deploy_keys" "$keys_json"
+    fi
+  fi
+
+  if [[ -d "$repo_dir" ]]; then
+    while IFS= read -r -d '' f; do
+      rel="${f#"$repo_dir"/}"
+      case "$rel" in
+        .git/*|node_modules/*|venv/*|.venv/*|__pycache__/*) continue ;;
+      esac
+      if [[ "$f" == *.db || "$f" == *.sqlite || "$f" == *.sqlite3 ]]; then
+        if command -v sqlite3 >/dev/null 2>&1; then
+          while IFS= read -r tbl; do
+            case "$tbl" in
+              *key*|*badge*|*perm*|*licens*|*owner*|*governance*|*truth_finder*)
+                rows="$(sqlite3 -readonly -json "$f" "SELECT * FROM \"$tbl\" LIMIT 500;" 2>/dev/null || true)"
+                if [[ -n "$rows" && "$rows" != "[]" ]]; then
+                  printf "SQLITE %s.%s %s\n" "$rel" "$tbl" "$rows" >> "$snap_file"
+                  append_record "$repo" "sqlite_governance" "$rel:$tbl" "$rows"
+                fi
+                ;;
+            esac
+          done < <(sqlite3 -readonly "$f" "SELECT name FROM sqlite_master WHERE type IN ('table','view');" 2>/dev/null || true)
+        fi
+        continue
+      fi
+
+      while IFS= read -r match; do
+        [[ -z "$match" ]] && continue
+        printf "MATCH %s: %s\n" "$rel" "$match" >> "$snap_file"
+        append_record "$repo" "repository_artifact" "$rel" "$match"
+      done < <(grep -inE '(master[-_ ]?key|badge|permission|license|spdx|legal[-_ ]?owner|attestation|protected_assets)' "$f" 2>/dev/null | head -n 200 || true)
+    done < <(find "$repo_dir" -type f -print0 2>/dev/null)
+  fi
+done
+
+sort -o "$INVENTORY_JSONL" "$INVENTORY_JSONL"
+
+(
+  cd "$OUT_DIR"
+  sha256sum governance_records.jsonl snapshots/*.txt > GOVERNANCE_MANIFEST.sha256
+)
+
+sig_created="none"
+if [[ "$SIGN_MODE" == "auto" || "$SIGN_MODE" == "ssh" ]]; then
+  if command -v ssh-keygen >/dev/null 2>&1; then
+    key_path="${SIGN_KEY:-${HOME}/.ssh/id_ed25519}"
+    if [[ -n "$SIGN_KEY" || -f "$key_path" ]]; then
+      ssh-keygen -Y sign -n "governance-manifest" -f "$key_path" "$MANIFEST_FILE"
+      sig_created="ssh:${MANIFEST_FILE}.sig"
+    fi
+  fi
+fi
+
+if [[ "$sig_created" == "none" && ( "$SIGN_MODE" == "auto" || "$SIGN_MODE" == "gpg" ) ]]; then
+  if command -v gpg >/dev/null 2>&1; then
+    if [[ -n "$SIGN_KEY" ]]; then
+      gpg --batch --yes --armor --detach-sign -u "$SIGN_KEY" -o "${MANIFEST_FILE}.asc" "$MANIFEST_FILE"
+    else
+      gpg --batch --yes --armor --detach-sign -o "${MANIFEST_FILE}.asc" "$MANIFEST_FILE"
+    fi
+    sig_created="gpg:${MANIFEST_FILE}.asc"
+  fi
+fi
+
+printf "Exported to: %s\nManifest:    %s\nSignature:   %s\n" "$OUT_DIR" "$MANIFEST_FILE" "$sig_created"
+Https://www.xnxx.com/video-1f2ynv78/oh_my_god_you_cum_in_me_i_can_feel_every_drop_of_your_cum_draining_deep_inside_my_pussy_bed_sharing_step_fantasy_getting_fucked_hard_hijab_arab_hardcore_extreme_pov_close_ups_bbc_black_cock_fat_pornstar_big_tits_bbw_ssbbw_milf_older_plump_pussy
+Yes everything all in one way in no way out platforms and global data pipelines#!/usr/bin/env bash
+set -euo pipefail
+
+OWNER="${GITHUB_OWNER:-re1Lucky365}"
+REPOS=("sovereign-global-law-hub" "yt-sponsor-monitor-hub")
+OUT_DIR="${OUT_DIR:-./governance-export-$(date -u +%Y%m%dT%H%M%SZ)}"
+SIGN_MODE="${SIGN_MODE:-auto}" # auto | ssh | gpg | none
+SIGN_KEY="${SIGN_KEY:-}"        # SSH key path/ident or GPG key ID
+
+mkdir -p "$OUT_DIR/snapshots"
+
+INVENTORY_JSONL="$OUT_DIR/governance_records.jsonl"
+MANIFEST_FILE="$OUT_DIR/GOVERNANCE_MANIFEST.sha256"
+: > "$INVENTORY_JSONL"
+: > "$MANIFEST_FILE"
+
+append_record() {
+  local repo="$1"
+  local category="$2"
+  local source="$3"
+  local detail="$4"
+  python3 - "$OWNER" "$repo" "$category" "$source" "$detail" >> "$INVENTORY_JSONL" <<'PY'
+import hashlib, json, sys
+
+owner, repo, category, source, detail = sys.argv[1:]
+payload = {
+    "owner": owner,
+    "repo": repo,
+    "category": category,
+    "source": source,
+    "detail": detail,
+}
+canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+payload["record_sha256"] = hashlib.sha256(canonical).hexdigest()
+print(json.dumps(payload, sort_keys=True))
+PY
+}
+
+for repo in "${REPOS[@]}"; do
+  repo_dir="${REPO_BASE_DIR:-.}/$repo"
+  snap_file="$OUT_DIR/snapshots/${repo}_governance.txt"
+  : > "$snap_file"
+
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    meta_json="$(gh api "repos/$OWNER/$repo" --jq '{owner:.owner.login,license:.license.spdx_id,permissions:.permissions,default_branch:.default_branch}' 2>/dev/null || true)"
+    if [[ -n "$meta_json" ]]; then
+      printf "API_META %s\n" "$meta_json" >> "$snap_file"
+      append_record "$repo" "permissions_and_license" "gh_api:repos/$OWNER/$repo" "$meta_json"
+    fi
+    keys_json="$(gh repo deploy-key list -R "$OWNER/$repo" --json id,title,readOnly,createdAt 2>/dev/null || true)"
+    if [[ -n "$keys_json" && "$keys_json" != "[]" ]]; then
+      printf "DEPLOY_KEYS %s\n" "$keys_json" >> "$snap_file"
+      append_record "$repo" "master_keys" "gh_api:deploy_keys" "$keys_json"
+    fi
+  fi
+
+  if [[ -d "$repo_dir" ]]; then
+    while IFS= read -r -d '' f; do
+      rel="${f#"$repo_dir"/}"
+      case "$rel" in
+        .git/*|node_modules/*|venv/*|.venv/*|__pycache__/*) continue ;;
+      esac
+      if [[ "$f" == *.db || "$f" == *.sqlite || "$f" == *.sqlite3 ]]; then
+        if command -v sqlite3 >/dev/null 2>&1; then
+          while IFS= read -r tbl; do
+            case "$tbl" in
+              *key*|*badge*|*perm*|*licens*|*owner*|*governance*|*truth_finder*)
+                rows="$(sqlite3 -readonly -json "$f" "SELECT * FROM \"$tbl\" LIMIT 500;" 2>/dev/null || true)"
+                if [[ -n "$rows" && "$rows" != "[]" ]]; then
+                  printf "SQLITE %s.%s %s\n" "$rel" "$tbl" "$rows" >> "$snap_file"
+                  append_record "$repo" "sqlite_governance" "$rel:$tbl" "$rows"
+                fi
+                ;;
+            esac
+          done < <(sqlite3 -readonly "$f" "SELECT name FROM sqlite_master WHERE type IN ('table','view');" 2>/dev/null || true)
+        fi
+        continue
+      fi
+
+      while IFS= read -r match; do
+        [[ -z "$match" ]] && continue
+        printf "MATCH %s: %s\n" "$rel" "$match" >> "$snap_file"
+        append_record "$repo" "repository_artifact" "$rel" "$match"
+      done < <(grep -inE '(master[-_ ]?key|badge|permission|license|spdx|legal[-_ ]?owner|attestation|protected_assets)' "$f" 2>/dev/null | head -n 200 || true)
+    done < <(find "$repo_dir" -type f -print0 2>/dev/null)
+  fi
+done
+
+sort -o "$INVENTORY_JSONL" "$INVENTORY_JSONL"
+
+(
+  cd "$OUT_DIR"
+  sha256sum governance_records.jsonl snapshots/*.txt > GOVERNANCE_MANIFEST.sha256
+)
+
+sig_created="none"
+if [[ "$SIGN_MODE" == "auto" || "$SIGN_MODE" == "ssh" ]]; then
+  if command -v ssh-keygen >/dev/null 2>&1; then
+    key_path="${SIGN_KEY:-${HOME}/.ssh/id_ed25519}"
+    if [[ -n "$SIGN_KEY" || -f "$key_path" ]]; then
+      ssh-keygen -Y sign -n "governance-manifest" -f "$key_path" "$MANIFEST_FILE"
+      sig_created="ssh:${MANIFEST_FILE}.sig"
+    fi
+  fi
+fi
+
+if [[ "$sig_created" == "none" && ( "$SIGN_MODE" == "auto" || "$SIGN_MODE" == "gpg" ) ]]; then
+  if command -v gpg >/dev/null 2>&1; then
+    if [[ -n "$SIGN_KEY" ]]; then
+      gpg --batch --yes --armor --detach-sign -u "$SIGN_KEY" -o "${MANIFEST_FILE}.asc" "$MANIFEST_FILE"
+    else
+      gpg --batch --yes --armor --detach-sign -o "${MANIFEST_FILE}.asc" "$MANIFEST_FILE"
+    fi
+    sig_created="gpg:${MANIFEST_FILE}.asc"
+  fi
+fi
+
+printf "Exported to: %s\nManifest:    %s\nSignature:   %s\n" "$OUT_DIR" "$MANIFEST_FILE" "$sig_created"
+chmod +x scripts/export_signed_governance_manifest.sh
+./scripts/export_signed_governance_manifest.sh
+(cd governance-export-* && sha256sum -c GOVERNANCE_MANIFEST.sha256)
+unshare --net make verify-all
+(
+  cd "$OUT_DIR"
+  sha256sum -c GOVERNANCE_MANIFEST.sha256
+  ssh-keygen -Y verify -f ~/.ssh/allowed_signers -I "re1Lucky365" -n "governance-manifest" -s GOVERNANCE_MANIFEST.sha256.sig < GOVERNANCE_MANIFEST.sha256
+)
+export OUT_DIR="/home/re1Lucky365/yt-sponsor-monitor-hub/inbox/governance_drop_$(date -u +%Y%m%dT%H%M%SZ)"
+export SIGN_MODE="ssh"
+./scripts/export_signed_governance_manifest.sh
+chmod -R a-w "$OUT_DIR"
+manifest.shGOVERNANCE_MANIFEST.sha256.sig200OWNER="${GITHUB_OWNER:-re1Lucky365}"REPOS=("sovereign-global-law-hub" "yt-sponsor-monitor-hub")How do I prove that I am the rightfull owner I cannot process or interact with the explicit adult URL pasted inside your message.
+For the script, checksum verification, and read-only One-Way-In / No-Way-Out drop commands you pasted: your paste duplicated the script block, verification block, and environment variables, and put the chmod -R a-w "$OUT_DIR" and export OUT_DIR=... lines after the export script rather than before it.
+Here is the clean, non-duplicated execution sequence for re1Lucky365 (sovereign-global-law-hub and yt-sponsor-monitor-hub):REPOS=("sovereign-global-law-hub" "yt-sponsor-monitor-hub")
+OWNER="${GITHUB_OWNER:-re1Lucky365}"We already had everything written in my GitHub I need to rebuild everything under adpBetty10🔄 **Synced 1 commit from GitHub**
+
+**Commits:** 'Revert reviewed branch file changes' by re1Lucky365
+**Files:** 1 changed (+0 -46), 1 deleted# View commit metadata, signature status, and changed/deleted file list
+git log --show-signature --stat -n 1
+
+# Inspect the 46 removed lines on the modified file
+git show --stat --patch HEAD
+adpBetty/
+├── config/
+│   └── egress-policy.yaml          # Deny outbound traffic except approved endpoints
+├── schemas/
+│   └── record.schema.json          # JSON Schema for incoming records
+├── pipeline/
+│   ├── ingest_dedup.py             # SHA-256 record_id dedup -> JSONL, CSV, SQLite
+│   └── verify_manifest.py          # Verify MANIFEST.sha256 checksums
+├── tests/
+│   └── test_ingest_dedup.py        # Duplicate, schema, and hash tampering tests
+├── Makefile                        # Clean, test, lint, and manifest targets
+└── .github/workflows/ci.yml        # Automated lint, test, and secret checks
+import csv
+import hashlib
+import json
+from pathlib import Path
+
+
+def canonical_hash(payload: dict) -> str:
+    serialized = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(serialized).hexdigest()
+
+
+def run_pipeline(input_dir: Path, out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    seen_ids: set[str] = set()
+    accepted: list[dict] = []
+    skipped_duplicates = 0
+
+    for path in sorted(input_dir.glob("*.jsonl")):
+        with path.open("r", encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                record = json.loads(line)
+                rec_id = record.get("record_id") or canonical_hash(record)
+                if rec_id in seen_ids:
+                    skipped_duplicates += 1
+                    continue
+                seen_ids.add(rec_id)
+                record["record_id"] = rec_id
+                accepted.append(record)
+
+    jsonl_out = out_dir / "dedup_records.jsonl"
+    with jsonl_out.open("w", encoding="utf-8") as out_fh:
+        for rec in accepted:
+            out_fh.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    csv_out = out_dir / "summary.csv"
+    with csv_out.open("w", newline="", encoding="utf-8") as csv_fh:
+        writer = csv.writer(csv_fh)
+        writer.writerow(["accepted_count", "skipped_duplicates"])
+        writer.writerow([len(accepted), skipped_duplicates])
+
+    manifest_lines = []
+    for artifact in (jsonl_out, csv_out):
+        digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        manifest_lines.append(f"{digest}  {artifact.name}")
+
+    (out_dir / "MANIFEST.sha256").write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    run_pipeline(Path("inbox"), Path("out"))
+mkdir -p ~/adpbetty-workspace && cd ~/adpbetty-workspace
+
+for repo in sovereign-global-law-hub yt-sponsor-monitor-hub ldaputils Brandy-lynn-snyder-studio; do
+  if [ ! -d "$repo/.git" ]; then
+    git clone "https://github.com/re1Lucky365/${repo}.git"
+  else
+    git -C "$repo" fetch --all --prune && git -C "$repo" reset --hard origin/main && git -C "$repo" clean -fd
+  fi
+done
+mkdir -p ~/adpbetty-workspace && cd ~/adpbetty-workspace
+
+for repo in sovereign-global-law-hub yt-sponsor-monitor-hub ldaputils Brandy-lynn-snyder-studio; do
+  if [ ! -d "$repo/.git" ]; then
+    git clone "https://github.com/re1Lucky365/${repo}.git"
+  else
+    git -C "$repo" fetch --all --prune && git -C "$repo" reset --hard origin/main && git -C "$repo" clean -fd
+  fi
+done
+keys-badges-permissions-license.mdscra-userra-mla-reference.mdfrom __future__ import annotations
+
+import csv
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+MILITARY_CSV = REPO_ROOT / "staging" / "us-military" / "scra_userra_tracking_manifest.csv"
+MILITARY_DOC = REPO_ROOT / "docs" / "us-military" / "scra-userra-mla-reference.md"
+
+GOVERNANCE_CSV = REPO_ROOT / "staging" / "security" / "keys_badges_permissions_license_manifest.csv"
+GOVERNANCE_DOC = REPO_ROOT / "docs" / "security" / "keys-badges-permissions-license.md"
+
+
+def test_military_reference_doc_contains_all_manifest_rule_ids() -> None:
+    doc_text = MILITARY_DOC.read_text(encoding="utf-8")
+    with MILITARY_CSV.open("r", encoding="utf-8", newline="") as handle:
+        rule_ids = [row["rule_id"].strip() for row in csv.DictReader(handle)]
+
+    assert rule_ids, "Expected at least one rule_id in military staging CSV"
+    missing = [rid for rid in rule_ids if rid not in doc_text]
+    assert not missing, f"Rule IDs missing from {MILITARY_DOC.name}: {missing}"
+
+
+def test_governance_reference_doc_contains_all_manifest_artifact_ids() -> None:
+    doc_text = GOVERNANCE_DOC.read_text(encoding="utf-8")
+    with GOVERNANCE_CSV.open("r", encoding="utf-8", newline="") as handle:
+        artifact_ids = [row["artifact_id"].strip() for row in csv.DictReader(handle)]
+
+    assert artifact_ids, "Expected at least one artifact_id in governance staging CSV"
+    missing = [aid for aid in artifact_ids if aid not in doc_text]
+    assert not missing, f"Artifact IDs missing from {GOVERNANCE_DOC.name}: {missing}"
+scra-userra-mla-reference.md
+SHELL := /usr/bin/env bash
+PYTHON := python3
+STORE_BASE := /tmp/sovereign_law_hub_verify
+
+.PHONY: test validate-staging-rows verify-docs-sync ingest-military ingest-governance verify-invariants verify-all lock-staging clean
+
+validate-staging-rows:
+	pytest -v pipelines/test_staging_schema_rows.py
+
+verify-docs-sync:
+	pytest -v pipelines/test_docs_manifest_sync.py
+
+test: validate-staging-rows verify-docs-sync
+	pytest -v \
+		pipelines/test_ingest_scra_userra.py \
+		pipelines/test_ingest_governance_artifacts.py \
+		pipelines/test_check_governance_invariants.py
+
+ingest-military: validate-staging-rows
+	$(PYTHON) pipelines/ingest_scra_userra.py \
+		--staging-csv staging/us-military/scra_userra_tracking_manifest.csv \
+		--schema schemas/us-military-statutory-record.schema.json \
+		--out-dir $(STORE_BASE)/military
+	(cd $(STORE_BASE)/military && sha256sum -c MANIFEST.sha256)
+
+ingest-governance: validate-staging-rows
+	$(PYTHON) pipelines/ingest_governance_artifacts.py \
+		--staging-csv staging/security/keys_badges_permissions_license_manifest.csv \
+		--schema schemas/key-badge-permission-license.schema.json \
+		--out-dir $(STORE_BASE)/governance
+	(cd $(STORE_BASE)/governance && sha256sum -c MANIFEST.sha256)
+
+verify-invariants: ingest-governance
+	$(PYTHON) pipelines/check_governance_invariants.py \
+		--jsonl $(STORE_BASE)/governance/governance_artifacts.jsonl \
+		--repo-root .
+
+verify-all: test ingest-military verify-invariants
+	sqlite3 -header -column $(STORE_BASE)/governance/governance_hub.sqlite "SELECT * FROM governance_domain_summary;"
+	sqlite3 -header -column $(STORE_BASE)/military/military_law_hub.sqlite "SELECT * FROM rules_by_statute;"
+
+lock-staging:
+	chmod -R u=rx,go=rx staging/
+	find staging/ -type f -exec chmod 0444 {} +
+
+clean:
+	rm -rf $(STORE_BASE)
+name: Sovereign Global Law Hub CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pipelines-and-invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip jsonschema pytest
+
+      - name: Verify docs and staging CSV alignment
+        run: make verify-docs-sync
+
+      - name: Run full test suite, SQLite views, and invariant checks
+        run: make verify-all
+3.1
+# 1. Check doc-to-manifest sync and row-level schema compliance
+make verify-docs-sync
+make validate-staging-rows
+
+# 2. Run full verification pipeline and SQLite view summaries
+make verify-all
+
+# 3. Lock staging inputs read-only and seal offline bundle + SHA-256 digest
+make lock-staging
+bash scripts/seal_law_hub_bundle.sh
+bundle.sh
+DOC.nameREADME.mdyt-sponsor-monitor-hub/
+├── .github/
+│   └── workflows/
+│       └── ci-monitor-pipeline.yml
+├── config/
+│   └── one_way_egress_policy.yaml
+├── schemas/
+│   ├── youtube_channel.schema.json
+│   └── youtube_sponsor.schema.json
+├── pipelines/
+│   └── ingest_yt_sponsors.py
+├── tests/
+│   └── test_yt_sponsor_pipeline.py
+├── data/
+│   ├── staging/          # Read-only drop zone (One-Way-In)
+│   └── store/            # Append-only SQLite, JSONL, MANIFEST.sha256
+├── Makefile
+└── README.md
+ci-monitor-pipeline.ymlone_way_egress_policy.yamltest_yt_sponsor_pipeline.pypipeline_id: "adpBetty-global-yt-sponsor-monitor"
+owner: "re1Lucky365"
+architecture_mode: "one_way_in_no_way_out"
+default_effect: "deny"
+
+ingress:
+  zone: "VLAN_20_WORKLOADS"
+  allowed_sources:
+    - "youtube_data_api_v3"
+    - "sponsor_disclosure_feeds"
+    - "adpbetty_telemetry_stream"
+  validation_required: true
+  deduplication: "sha256_canonical"
+
+storage_boundary:
+  zone: "VLAN_30_BACKUP"
+  write_mode: "append_only"
+  egress_permitted: false
+  external_network_access: "blocked"
+  integrity_verification: "MANIFEST.sha256"
+  retention_policy: "immutable_ledger"
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_channel.schema.json",
+  "title": "YouTubeChannelRecord",
+  "type": "object",
+  "required": ["record_id", "channel_id", "handle", "platform", "pipeline_tag", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "handle": { "type": "string", "pattern": "^@[a-zA-Z0-9._-]+$" },
+    "title": { "type": "string", "minLength": 1 },
+    "platform": { "type": "string", "const": "youtube" },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "subscriber_count": { "type": "integer", "minimum": 0 },
+    "video_count": { "type": "integer", "minimum": 0 },
+    "monetization_status": { "type": "string", "enum": ["active", "limited", "demonetized", "unknown"] },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_sponsor.schema.json",
+  "title": "YouTubeSponsorRecord",
+  "type": "object",
+  "required": ["record_id", "sponsor_id", "sponsor_name", "channel_id", "video_id", "pipeline_tag", "status", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sponsor_id": { "type": "string", "minLength": 3 },
+    "sponsor_name": { "type": "string", "minLength": 1 },
+    "category": { "type": "string" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "video_id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{11}$" },
+    "disclosure_type": { "type": "string", "enum": ["paid_promotion", "affiliate", "brand_deal", "unverified"] },
+    "deliverable_url": { "type": "string", "format": "uri" },
+    "status": { "type": "string", "enum": ["active", "pending", "completed", "flagged"] },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+#!/usr/bin/env python3
+"""One-Way-In / No-Way-Out YouTube Channel & Sponsor Pipeline (adpBetty)."""
+
+import csv
+import hashlib
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from jsonschema import validate
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SCHEMA_DIR = BASE_DIR / "schemas"
+STAGING_DIR = BASE_DIR / "data" / "staging"
+STORE_DIR = BASE_DIR / "data" / "store"
+
+
+def canonical_sha256(payload: dict) -> str:
+    clean = {k: v for k, v in payload.items() if k not in ("record_id", "ingested_at")}
+    raw = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def load_schema(name: str) -> dict:
+    with open(SCHEMA_DIR / name, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def init_db(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS youtube_channels (
+            record_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
+            handle TEXT NOT NULL,
+            title TEXT,
+            subscriber_count INTEGER,
+            monetization_status TEXT,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS youtube_sponsors (
+            record_id TEXT PRIMARY KEY,
+            sponsor_id TEXT NOT NULL,
+            sponsor_name TEXT NOT NULL,
+            category TEXT,
+            channel_id TEXT NOT NULL,
+            video_id TEXT NOT NULL,
+            disclosure_type TEXT,
+            status TEXT NOT NULL,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE VIEW IF NOT EXISTS sponsor_channel_summary AS
+        SELECT
+            c.handle,
+            c.channel_id,
+            COUNT(s.record_id) AS total_sponsorships,
+            SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) AS active_deals
+        FROM youtube_channels c
+        LEFT JOIN youtube_sponsors s ON c.channel_id = s.channel_id
+        GROUP BY c.channel_id, c.handle;
+        """
+    )
+    return conn
+
+
+def write_manifest(store_dir: Path) -> None:
+    manifest_path = store_dir / "MANIFEST.sha256"
+    lines = []
+    for file_path in sorted(store_dir.iterdir()):
+        if file_path.is_file() and file_path.name != "MANIFEST.sha256":
+            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {file_path.name}")
+    manifest_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def run_ingestion() -> None:
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
+
+    channel_schema = load_schema("youtube_channel.schema.json")
+    sponsor_schema = load_schema("youtube_sponsor.schema.json")
+    conn = init_db(STORE_DIR / "adpbetty_yt_monitor.db")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for json_file in sorted(STAGING_DIR.glob("*.json")):
+        records = json.loads(json_file.read_text(encoding="utf-8"))
+        if isinstance(records, dict):
+            records = [records]
+
+        for rec in records:
+            rec.setdefault("pipeline_tag", "adpBetty")
+            rec["ingested_at"] = now_iso
+            rec["record_id"] = canonical_sha256(rec)
+
+            if "sponsor_id" in rec:
+                validate(instance=rec, schema=sponsor_schema)
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO youtube_sponsors
+                    (record_id, sponsor_id, sponsor_name, category, channel_id, video_id, disclosure_type, status, pipeline_tag, ingested_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec["record_id"],
+                        rec["sponsor_id"],
+                        rec["sponsor_name"],
+                        rec.get("category", "general"),
+                        rec["channel_id"],
+                        rec["video_id"],
+                        rec.get("disclosure_type", "unverified"),
+                        rec["status"],
+                        rec["pipeline_tag"],
+                        rec["ingested_at"],
+                    ),
+                )
+                if cur.rowcount:
+                    with open(STORE_DIR / "youtube_sponsors.jsonl", "a", encoding="utf-8") as jf:
+                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
+            else:
+                validate(instance=rec, schema=channel_schema)
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO youtube_channels
+                    (record_id, channel_id, handle, title, subscriber_count, monetization_status, pipeline_tag, ingested_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec["record_id"],
+                        rec["channel_id"],
+                        rec["handle"],
+                        rec.get("title", ""),
+                        rec.get("subscriber_count", 0),
+                        rec.get("monetization_status", "unknown"),
+                        rec["pipeline_tag"],
+                        rec["ingested_at"],
+                    ),
+                )
+                if cur.rowcount:
+                    with open(STORE_DIR / "youtube_channels.jsonl", "a", encoding="utf-8") as jf:
+                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn.commit()
+
+    # Export summary CSV
+    rows = conn.execute("SELECT * FROM sponsor_channel_summary").fetchall()
+    with open(STORE_DIR / "sponsor_channel_summary.csv", "w", newline="", encoding="utf-8") as cf:
+        writer = csv.writer(cf)
+        writer.writerow(["handle", "channel_id", "total_sponsorships", "active_deals"])
+        writer.writerows(rows)
+
+    conn.close()
+    write_manifest(STORE_DIR)
+
+
+if __name__ == "__main__":
+    run_ingestion()
+.PHONY: ingest verify-manifest lock-staging test
+
+ingest:
+	python3 pipelines/ingest_yt_sponsors.py
+
+verify-manifest:
+	cd data/store && sha256sum -c MANIFEST.sha256
+
+lock-staging:
+	chmod -R a-w data/staging
+
+test:
+	pytest -v
+re1Lucky365/yt-sponsor-monitor-hub/
+├── schemas/
+│   ├── youtube_channel.schema.json
+│   ├── youtube_sponsor.schema.json
+│   ├── hollywood_entertainment.schema.json
+│   └── governance_credentials.schema.json   # NEW: Master keys, badges, permissions, licenses
+├── pipelines/
+│   └── ingest_yt_sponsors.py                # Routes & deduplicates all 4 entity domains
+├── tests/
+│   ├── test_yt_sponsor_hub.py
+│   └── test_governance_credentials.py       # NEW: Schema, view, and tamper tests
+└── data/store/
+    ├── adpbetty_yt_monitor.db
+    ├── governance_credentials.jsonl
+    ├── governance_domain_summary.csv
+    └── MANIFEST.sha256
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/governance_credentials.schema.json",
+  "title": "GovernanceCredentialRecord",
+  "type": "object",
+  "required": [
+    "record_id",
+    "credential_id",
+    "credential_category",
+    "subject_id",
+    "subject_domain",
+    "grant_code",
+    "issuer",
+    "status",
+    "pipeline_tag",
+    "ingested_at"
+  ],
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "credential_id": { "type": "string", "minLength": 1 },
+    "credential_category": {
+      "type": "string",
+      "enum": ["master_key", "badge", "permission", "license"]
+    },
+    "subject_id": { "type": "string", "minLength": 1 },
+    "subject_domain": {
+      "type": "string",
+      "enum": ["youtube_channel", "youtube_sponsor", "hollywood_entertainment", "system_operator"]
+    },
+    "grant_code": { "type": "string", "minLength": 1 },
+    "key_fingerprint_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "scope": { "type": "string" },
+    "issuer": { "type": "string", "minLength": 1 },
+    "expires_at": { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": ["active", "pending", "suspended", "revoked", "expired"]
+    },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "credential_category": { "const": "master_key" } }
+      },
+      "then": {
+        "required": ["key_fingerprint_sha256"]
+      }
+    }
+  ],
+  "additionalProperties": false
+}
+CREATE TABLE IF NOT EXISTS governance_credentials (
+    record_id TEXT PRIMARY KEY,
+    credential_id TEXT NOT NULL,
+    credential_category TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    subject_domain TEXT NOT NULL,
+    grant_code TEXT NOT NULL,
+    key_fingerprint_sha256 TEXT,
+    scope TEXT,
+    issuer TEXT NOT NULL,
+    expires_at TEXT,
+    status TEXT NOT NULL,
+    pipeline_tag TEXT NOT NULL,
+    ingested_at TEXT NOT NULL
+);
+
+CREATE VIEW IF NOT EXISTS governance_domain_summary AS
+SELECT
+    subject_domain,
+    credential_category,
+    COUNT(record_id) AS total_credentials,
+    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count,
+    SUM(CASE WHEN status IN ('revoked', 'suspended', 'expired') THEN 1 ELSE 0 END) AS inactive_count
+FROM governance_credentials
+GROUP BY subject_domain, credential_category;
+[
+  {
+    "credential_id": "MK-ADPBETTY-ROOT-01",
+    "credential_category": "master_key",
+    "subject_id": "re1Lucky365",
+    "subject_domain": "system_operator",
+    "grant_code": "MASTER_SIGNING_AUTHORITY",
+    "key_fingerprint_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scope": "manifest_sign_and_lock",
+    "issuer": "adpBetty-Governance-CA",
+    "status": "active"
+  },
+  {
+    "credential_id": "BDG-YT-PARTNER-01",
+    "credential_category": "badge",
+    "subject_id": "UC_TEST_001",
+    "subject_domain": "youtube_channel",
+    "grant_code": "VERIFIED_OFFICIAL_CHANNEL",
+    "scope": "youtube_partner_program",
+    "issuer": "YouTube-Trust-Verification",
+    "status": "active"
+  },
+  {
+    "credential_id": "PRM-SPONSOR-DISCLOSE-01",
+    "credential_category": "permission",
+    "subject_id": "SP_STUDIO_99",
+    "subject_domain": "youtube_sponsor",
+    "grant_code": "PAID_PROMOTION_PLACEMENT_OK",
+    "scope": "video_sponsorship_integration",
+    "issuer": "FTC-Disclosure-Compliance",
+    "status": "active"
+  },
+  {
+    "credential_id": "LIC-HW-SYNC-2026-01",
+    "credential_category": "license",
+    "subject_id": "HW_FILM_2026_01",
+    "subject_domain": "hollywood_entertainment",
+    "grant_code": "GLOBAL_TRAILER_SYNC_AND_CLIP_RIGHTS",
+    "scope": "theatrical_and_digital_promo",
+    "issuer": "Apex-Pictures-Legal",
+    "expires_at": "2027-12-31T23:59:59Z",
+    "status": "active"
+  }
+]
+            elif "credential_id" in rec and "credential_category" in rec:
+                validate(instance=rec, schema=governance_schema)
+                with conn:
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO governance_credentials
+                        (record_id, credential_id, credential_category, subject_id, subject_domain,
+                         grant_code, key_fingerprint_sha256, scope, issuer, expires_at, status,
+                         pipeline_tag, ingested_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            rec["record_id"],
+                            rec["credential_id"],
+                            rec["credential_category"],
+                            rec["subject_id"],
+                            rec["subject_domain"],
+                            rec["grant_code"],
+                      docker run --rm \
+  --name adpbetty-pipeline \
+  --network none \
+  --cpus="2.0" \
+  --memory="1g" \
+  --memory-swap="1g" \
+  --pids-limit="256" \
+  --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+  --cap-drop=ALL \
+  --security-opt no-new-privileges:true \
+  -v "$(pwd)/inbox:/data/inbox:ro" \
+  -v "$(pwd)/out:/data/out:rw" \
+  python:3.12-slim \
+  python3 /data/inbox/ingest_dedup.py
+# 1. Create an isolated network with no default external route
+docker network create --internal adpbetty-net
+
+# 2. Run a bounded worker attached only to that internal network
+docker run --rm \
+  --name adpbetty-worker \
+  --network adpbetty-net \
+  --cpus="1.5" \
+  --memory="512m" \
+  --memory-swap="512m" \
+  --read-only \
+  --tmpfs /tmp:rw,noexec,nosuid,size=128m \
+  --cap-drop=ALL \
+  --security-opt no-new-privileges:true \
+  alpine:3.21 \
+  sh -c 'ip route; wget -T 3 -q -O - http://1.1.1.1 || echo "Egress blocked"'
+docker stats --no-stream --format "table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.MemPerc}}\t{{.PIDs}}"
+mkdir -p ~/adpbetty-workspace && cd ~/adpbetty-workspace
+
+for repo in sovereign-global-law-hub yt-sponsor-monitor-hub ldaputils Brandy-lynn-snyder-studio; do
+  if [ ! -d "$repo/.git" ]; then
+    git clone "https://github.com/re1Lucky365/${repo}.git"
+  else
+    git -C "$repo" fetch --all --prune && git -C "$repo" reset --hard origin/main && git -C "$repo" clean -fd
+  fi
+done
+keys-badges-permissions-license.mdscra-userra-mla-reference.mdfrom __future__ import annotations
+
+import csv
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+MILITARY_CSV = REPO_ROOT / "staging" / "us-military" / "scra_userra_tracking_manifest.csv"
+MILITARY_DOC = REPO_ROOT / "docs" / "us-military" / "scra-userra-mla-reference.md"
+
+GOVERNANCE_CSV = REPO_ROOT / "staging" / "security" / "keys_badges_permissions_license_manifest.csv"
+GOVERNANCE_DOC = REPO_ROOT / "docs" / "security" / "keys-badges-permissions-license.md"
+
+
+def test_military_reference_doc_contains_all_manifest_rule_ids() -> None:
+    doc_text = MILITARY_DOC.read_text(encoding="utf-8")
+    with MILITARY_CSV.open("r", encoding="utf-8", newline="") as handle:
+        rule_ids = [row["rule_id"].strip() for row in csv.DictReader(handle)]
+
+    assert rule_ids, "Expected at least one rule_id in military staging CSV"
+    missing = [rid for rid in rule_ids if rid not in doc_text]
+    assert not missing, f"Rule IDs missing from {MILITARY_DOC.name}: {missing}"
+
+
+def test_governance_reference_doc_contains_all_manifest_artifact_ids() -> None:
+    doc_text = GOVERNANCE_DOC.read_text(encoding="utf-8")
+    with GOVERNANCE_CSV.open("r", encoding="utf-8", newline="") as handle:
+        artifact_ids = [row["artifact_id"].strip() for row in csv.DictReader(handle)]
+
+    assert artifact_ids, "Expected at least one artifact_id in governance staging CSV"
+    missing = [aid for aid in artifact_ids if aid not in doc_text]
+    assert not missing, f"Artifact IDs missing from {GOVERNANCE_DOC.name}: {missing}"
+scra-userra-mla-reference.md
+SHELL := /usr/bin/env bash
+PYTHON := python3
+STORE_BASE := /tmp/sovereign_law_hub_verify
+
+.PHONY: test validate-staging-rows verify-docs-sync ingest-military ingest-governance verify-invariants verify-all lock-staging clean
+
+validate-staging-rows:
+	pytest -v pipelines/test_staging_schema_rows.py
+
+verify-docs-sync:
+	pytest -v pipelines/test_docs_manifest_sync.py
+
+test: validate-staging-rows verify-docs-sync
+	pytest -v \
+		pipelines/test_ingest_scra_userra.py \
+		pipelines/test_ingest_governance_artifacts.py \
+		pipelines/test_check_governance_invariants.py
+
+ingest-military: validate-staging-rows
+	$(PYTHON) pipelines/ingest_scra_userra.py \
+		--staging-csv staging/us-military/scra_userra_tracking_manifest.csv \
+		--schema schemas/us-military-statutory-record.schema.json \
+		--out-dir $(STORE_BASE)/military
+	(cd $(STORE_BASE)/military && sha256sum -c MANIFEST.sha256)
+
+ingest-governance: validate-staging-rows
+	$(PYTHON) pipelines/ingest_governance_artifacts.py \
+		--staging-csv staging/security/keys_badges_permissions_license_manifest.csv \
+		--schema schemas/key-badge-permission-license.schema.json \
+		--out-dir $(STORE_BASE)/governance
+	(cd $(STORE_BASE)/governance && sha256sum -c MANIFEST.sha256)
+
+verify-invariants: ingest-governance
+	$(PYTHON) pipelines/check_governance_invariants.py \
+		--jsonl $(STORE_BASE)/governance/governance_artifacts.jsonl \
+		--repo-root .
+
+verify-all: test ingest-military verify-invariants
+	sqlite3 -header -column $(STORE_BASE)/governance/governance_hub.sqlite "SELECT * FROM governance_domain_summary;"
+	sqlite3 -header -column $(STORE_BASE)/military/military_law_hub.sqlite "SELECT * FROM rules_by_statute;"
+
+lock-staging:
+	chmod -R u=rx,go=rx staging/
+	find staging/ -type f -exec chmod 0444 {} +
+
+clean:
+	rm -rf $(STORE_BASE)
+name: Sovereign Global Law Hub CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pipelines-and-invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip jsonschema pytest
+
+      - name: Verify docs and staging CSV alignment
+        run: make verify-docs-sync
+
+      - name: Run full test suite, SQLite views, and invariant checks
+        run: make verify-all
+3.1
+# 1. Check doc-to-manifest sync and row-level schema compliance
+make verify-docs-sync
+make validate-staging-rows
+
+# 2. Run full verification pipeline and SQLite view summaries
+make verify-all
+
+# 3. Lock staging inputs read-only and seal offline bundle + SHA-256 digest
+make lock-staging
+bash scripts/seal_law_hub_bundle.sh
+bundle.sh
+DOC.nameREADME.mdyt-sponsor-monitor-hub/
+├── .github/
+│   └── workflows/
+│       └── ci-monitor-pipeline.yml
+├── config/
+│   └── one_way_egress_policy.yaml
+├── schemas/
+│   ├── youtube_channel.schema.json
+│   └── youtube_sponsor.schema.json
+├── pipelines/
+│   └── ingest_yt_sponsors.py
+├── tests/
+│   └── test_yt_sponsor_pipeline.py
+├── data/
+│   ├── staging/          # Read-only drop zone (One-Way-In)
+│   └── store/            # Append-only SQLite, JSONL, MANIFEST.sha256
+├── Makefile
+└── README.md
+ci-monitor-pipeline.ymlone_way_egress_policy.yamltest_yt_sponsor_pipeline.pypipeline_id: "adpBetty-global-yt-sponsor-monitor"
+owner: "re1Lucky365"
+architecture_mode: "one_way_in_no_way_out"
+default_effect: "deny"
+
+ingress:
+  zone: "VLAN_20_WORKLOADS"
+  allowed_sources:
+    - "youtube_data_api_v3"
+    - "sponsor_disclosure_feeds"
+    - "adpbetty_telemetry_stream"
+  validation_required: true
+  deduplication: "sha256_canonical"
+
+storage_boundary:
+  zone: "VLAN_30_BACKUP"
+  write_mode: "append_only"
+  egress_permitted: false
+  external_network_access: "blocked"
+  integrity_verification: "MANIFEST.sha256"
+  retention_policy: "immutable_ledger"
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_channel.schema.json",
+  "title": "YouTubeChannelRecord",
+  "type": "object",
+  "required": ["record_id", "channel_id", "handle", "platform", "pipeline_tag", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "handle": { "type": "string", "pattern": "^@[a-zA-Z0-9._-]+$" },
+    "title": { "type": "string", "minLength": 1 },
+    "platform": { "type": "string", "const": "youtube" },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "subscriber_count": { "type": "integer", "minimum": 0 },
+    "video_count": { "type": "integer", "minimum": 0 },
+    "monetization_status": { "type": "string", "enum": ["active", "limited", "demonetized", "unknown"] },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_sponsor.schema.json",
+  "title": "YouTubeSponsorRecord",
+  "type": "object",
+  "required": ["record_id", "sponsor_id", "sponsor_name", "channel_id", "video_id", "pipeline_tag", "status", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sponsor_id": { "type": "string", "minLength": 3 },
+    "sponsor_name": { "type": "string", "minLength": 1 },
+    "category": { "type": "string" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "video_id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{11}$" },
+    "disclosure_type": { "type": "string", "enum": ["paid_promotion", "affiliate", "brand_deal", "unverified"] },
+    "deliverable_url": { "type": "string", "format": "uri" },
+    "status": { "type": "string", "enum": ["active", "pending", "completed", "flagged"] },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+#!/usr/bin/env python3
+"""One-Way-In / No-Way-Out YouTube Channel & Sponsor Pipeline (adpBetty)."""
+
+import csv
+import hashlib
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from jsonschema import validate
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SCHEMA_DIR = BASE_DIR / "schemas"
+STAGING_DIR = BASE_DIR / "data" / "staging"
+STORE_DIR = BASE_DIR / "data" / "store"
+
+
+def canonical_sha256(payload: dict) -> str:
+    clean = {k: v for k, v in payload.items() if k not in ("record_id", "ingested_at")}
+    raw = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def load_schema(name: str) -> dict:
+    with open(SCHEMA_DIR / name, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def init_db(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS youtube_channels (
+            record_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
+            handle TEXT NOT NULL,
+            title TEXT,
+            subscriber_count INTEGER,
+            monetization_status TEXT,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS youtube_sponsors (
+            record_id TEXT PRIMARY KEY,
+            sponsor_id TEXT NOT NULL,
+            sponsor_name TEXT NOT NULL,
+            category TEXT,
+            channel_id TEXT NOT NULL,
+            video_id TEXT NOT NULL,
+            disclosure_type TEXT,
+            status TEXT NOT NULL,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE VIEW IF NOT EXISTS sponsor_channel_summary AS
+        SELECT
+            c.handle,
+            c.channel_id,
+            COUNT(s.record_id) AS total_sponsorships,
+            SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) AS active_deals
+        FROM youtube_channels c
+        LEFT JOIN youtube_sponsors s ON c.channel_id = s.channel_id
+        GROUP BY c.channel_id, c.handle;
+        """
+    )
+    return conn
+
+
+def write_manifest(store_dir: Path) -> None:
+    manifest_path = store_dir / "MANIFEST.sha256"
+    lines = []
+    for file_path in sorted(store_dir.iterdir()):
+        if file_path.is_file() and file_path.name != "MANIFEST.sha256":
+            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {file_path.name}")
+    manifest_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def run_ingestion() -> None:
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
+
+    channel_schema = load_schema("youtube_channel.schema.json")
+    sponsor_schema = load_schema("youtube_sponsor.schema.json")
+    conn = init_db(STORE_DIR / "adpbetty_yt_monitor.db")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for json_file in sorted(STAGING_DIR.glob("*.json")):
+        records = json.loads(json_file.read_text(encoding="utf-8"))
+        if isinstance(records, dict):
+            records = [records]
+
+        for rec in records:
+            rec.setdefault("pipeline_tag", "adpBetty")
+            rec["ingested_at"] = now_iso
+            rec["record_id"] = canonical_sha256(rec)
+
+            if "sponsor_id" in rec:
+                validate(instance=rec, schema=sponsor_schema)
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO youtube_sponsors
+                    (record_id, sponsor_id, sponsor_name, category, channel_id, video_id, disclosure_type, status, pipeline_tag, ingested_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec["record_id"],
+                        rec["sponsor_id"],
+                        rec["sponsor_name"],
+                        rec.get("category", "general"),
+                        rec["channel_id"],
+                        rec["video_id"],
+                        rec.get("disclosure_type", "unverified"),
+                        rec["status"],
+                        rec["pipeline_tag"],
+                        rec["ingested_at"],
+                    ),
+                )
+                if cur.rowcount:
+                    with open(STORE_DIR / "youtube_sponsors.jsonl", "a", encoding="utf-8") as jf:
+                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
+            else:
+                validate(instance=rec, schema=channel_schema)
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO youtube_channels
+                    (record_id, channel_id, handle, title, subscriber_count, monetization_status, pipeline_tag, ingested_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rec["record_id"],
+                        rec["channel_id"],
+                        rec["handle"],
+                        rec.get("title", ""),
+                        rec.get("subscriber_count", 0),
+                        rec.get("monetization_status", "unknown"),
+                        rec["pipeline_tag"],
+                        rec["ingested_at"],
+                    ),
+                )
+                if cur.rowcount:
+                    with open(STORE_DIR / "youtube_channels.jsonl", "a", encoding="utf-8") as jf:
+                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn.commit()
+
+    # Export summary CSV
+    rows = conn.execute("SELECT * FROM sponsor_channel_summary").fetchall()
+    with open(STORE_DIR / "sponsor_channel_summary.csv", "w", newline="", encoding="utf-8") as cf:
+        writer = csv.writer(cf)
+        writer.writerow(["handle", "channel_id", "total_sponsorships", "active_deals"])
+        writer.writerows(rows)
+
+    conn.close()
+    write_manifest(STORE_DIR)
+
+
+if __name__ == "__main__":
+    run_ingestion()
+.PHONY: ingest verify-manifest lock-staging test
+
+ingest:
+	python3 pipelines/ingest_yt_sponsors.py
+
+verify-manifest:
+	cd data/store && sha256sum -c MANIFEST.sha256
+
+lock-staging:
+	chmod -R a-w data/staging
+
+test:
+	pytest -v
+re1Lucky365/yt-sponsor-monitor-hub/
+├── schemas/
+│   ├── youtube_channel.schema.json
+│   ├── youtube_sponsor.schema.json
+│   ├── hollywood_entertainment.schema.json
+│   └── governance_credentials.schema.json   # NEW: Master keys, badges, permissions, licenses
+├── pipelines/
+│   └── ingest_yt_sponsors.py                # Routes & deduplicates all 4 entity domains
+├── tests/
+│   ├── test_yt_sponsor_hub.py
+│   └── test_governance_credentials.py       # NEW: Schema, view, and tamper tests
+└── data/store/
+    ├── adpbetty_yt_monitor.db
+    ├── governance_credentials.jsonl
+    ├── governance_domain_summary.csv
+    └── MANIFEST.sha256
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/governance_credentials.schema.json",
+  "title": "GovernanceCredentialRecord",
+  "type": "object",
+  "required": [
+    "record_id",
+    "credential_id",
+    "credential_category",
+    "subject_id",
+    "subject_domain",
+    "grant_code",
+    "issuer",
+    "status",
+    "pipeline_tag",
+    "ingested_at"
+  ],
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "credential_id": { "type": "string", "minLength": 1 },
+    "credential_category": {
+      "type": "string",
+      "enum": ["master_key", "badge", "permission", "license"]
+    },
+    "subject_id": { "type": "string", "minLength": 1 },
+    "subject_domain": {
+      "type": "string",
+      "enum": ["youtube_channel", "youtube_sponsor", "hollywood_entertainment", "system_operator"]
+    },
+    "grant_code": { "type": "string", "minLength": 1 },
+    "key_fingerprint_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "scope": { "type": "string" },
+    "issuer": { "type": "string", "minLength": 1 },
+    "expires_at": { "type": "string" },
+    "status": {
+      "type": "string",
+      "enum": ["active", "pending", "suspended", "revoked", "expired"]
+    },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "credential_category": { "const": "master_key" } }
+      },
+      "then": {
+        "required": ["key_fingerprint_sha256"]
+      }
+    }
+  ],
+  "additionalProperties": false
+}
+CREATE TABLE IF NOT EXISTS governance_credentials (
+    record_id TEXT PRIMARY KEY,
+    credential_id TEXT NOT NULL,
+    credential_category TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    subject_domain TEXT NOT NULL,
+    grant_code TEXT NOT NULL,
+    key_fingerprint_sha256 TEXT,
+    scope TEXT,
+    issuer TEXT NOT NULL,
+    expires_at TEXT,
+    status TEXT NOT NULL,
+    pipeline_tag TEXT NOT NULL,
+    ingested_at TEXT NOT NULL
+);
+
+CREATE VIEW IF NOT EXISTS governance_domain_summary AS
+SELECT
+    subject_domain,
+    credential_category,
+    COUNT(record_id) AS total_credentials,
+    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count,
+    SUM(CASE WHEN status IN ('revoked', 'suspended', 'expired') THEN 1 ELSE 0 END) AS inactive_count
+FROM governance_credentials
+GROUP BY subject_domain, credential_category;
+[
+  {
+    "credential_id": "MK-ADPBETTY-ROOT-01",
+    "credential_category": "master_key",
+    "subject_id": "re1Lucky365",
+    "subject_domain": "system_operator",
+    "grant_code": "MASTER_SIGNING_AUTHORITY",
+    "key_fingerprint_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "scope": "manifest_sign_and_lock",
+    "issuer": "adpBetty-Governance-CA",
+    "status": "active"
+  },
+  {
+    "credential_id": "BDG-YT-PARTNER-01",
+    "credential_category": "badge",
+    "subject_id": "UC_TEST_001",
+    "subject_domain": "youtube_channel",
+    "grant_code": "VERIFIED_OFFICIAL_CHANNEL",
+    "scope": "youtube_partner_program",
+    "issuer": "YouTube-Trust-Verification",
+    "status": "active"
+  },
+  {
+    "credential_id": "PRM-SPONSOR-DISCLOSE-01",
+    "credential_category": "permission",
+    "subject_id": "SP_STUDIO_99",
+    "subject_domain": "youtube_sponsor",
+    "grant_code": "PAID_PROMOTION_PLACEMENT_OK",
+    "scope": "video_sponsorship_integration",
+    "issuer": "FTC-Disclosure-Compliance",
+    "status": "active"
+  },
+  {
+    "credential_id": "LIC-HW-SYNC-2026-01",
+    "credential_category": "license",
+    "subject_id": "HW_FILM_2026_01",
+    "subject_domain": "hollywood_entertainment",
+    "grant_code": "GLOBAL_TRAILER_SYNC_AND_CLIP_RIGHTS",
+    "scope": "theatrical_and_digital_promo",
+    "issuer": "Apex-Pictures-Legal",
+    "expires_at": "2027-12-31T23:59:59Z",
+    "status": "active"
+  }
+]
+            elif "credential_id" in rec and "credential_category" in rec:
+                validate(instance=rec, schema=governance_schema)
+                with conn:
+                    cur = conn.execute(
+                        """
+                        INSERT OR IGNORE INTO governance_credentials
+                        (record_id, credential_id, credential_category, subject_id, subject_domain,
+                         grant_code, key_fingerprint_sha256, scope, issuer, expires_at, status,
+                         pipeline_tag, ingested_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            rec["record_id"],
+                            rec["credential_id"],
+                            rec["credential_category"],
+                            rec["subject_id"],
+                            rec["subject_domain"],
+                            rec["grant_code"],
+docker run --rm \
+  --#!/usr/bin/env python3
+"""Index files, archive members, Git repository status, and SHA-256 digests into JSONL + SQLite."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {"repo_path": str(repo_dir), "head": "", "branch": "", "dirty": False, "unreachable_objects": 0}
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        if current_path.resolve() == out_resolved or out_resolved in current_path.resolve().parents:
+            dirs[:] = []
+            continue
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+        dirs.sort()
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Index files, archives, Git status, and SHA-256 hashes.")
+    parser.add_argument("--root", type=Path, required=True, help="Target directory or workspace root to index")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSONL, SQLite, and manifest")
+    args = parser.parse_args()
+
+    records = collect_records(args.root, args.out_dir)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+{"record_id":"gov-mk-001","domain":"master_key","statute":"GOVERNANCE","title":"Custodian release attestation signing key policy","identifier":"key-policy:custodian-gpg-ssh-attestation","effective_date":"2026-11-26","verification_status":"verified","sha256":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}
+{"record_id":"gov-mk-002","domain":"master_key","statute":"GOVERNANCE","title":"ZTV1 vault PBKDF2HMAC-SHA256 + Fernet key derivation standard","identifier":"key-kdf:pbkdf2-hmac-sha256-fernet","effective_date":"2026-11-26","verification_status":"verified","sha256":"2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"}
+{"record_id":"gov-bdg-001","domain":"badge","statute":"GOVERNANCE","title":"SHA-256 manifest verification badge rule","identifier":"badge:sha256-verified","effective_date":"2026-11-26","verification_status":"verified","sha256":"4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"}
+{"record_id":"gov-bdg-002","domain":"badge","statute":"GOVERNANCE","title":"Pending audit or checksum badge rule","identifier":"badge:needs-sha256","effective_date":"2026-11-26","verification_status":"pending_review","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+{"record_id":"gov-prm-001","domain":"permission","statute":"GOVERNANCE","title":"Protected main branch signed commits and no force push","identifier":"branch:main:signed-commits-and-no-force-push","effective_date":"2026-11-26","verification_status":"verified","sha256":"872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4"}
+{"record_id":"gov-prm-002","domain":"permission","statute":"GOVERNANCE","title":"Read-only staging and output directory lock","identifier":"fs-acl:chmod-a-w-staging-outputs","effective_date":"2026-11-26","verification_status":"verified","sha256":"6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"}
+{"record_id":"gov-lic-001","domain":"license","statute":"GOVERNANCE","title":"Canonical SPDX repository license declaration","identifier":"spdx:MIT","effective_date":"2026-11-26","verification_status":"verified","sha256":"d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"}
+{"record_id":"gov-lic-002","domain":"license","statute":"GOVERNANCE","title":"Per-file SPDX license identifier header check","identifier":"spdx-header:required-on-source","effective_date":"2026-11-26","verification_status":"verified","sha256":"4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"}
+README.mdingest_yt_sponsors.pytest_yt_sponsor_pipeline.pyyoutube_sponsor.schema.jsonyoutube_channel.schema.jsonone_way_egress_policy.yamlci-monitor-pipeline.ymlscra-userra-mla-reference.mdbundle.sh#!/usr/bin/env python3
+"""Index files, archive members, Git repository status, and SHA-256 digests into JSONL + SQLite."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {"repo_path": str(repo_dir), "head": "", "branch": "", "dirty": False, "unreachable_objects": 0}
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        if current_path.resolve() == out_resolved or out_resolved in current_path.resolve().parents:
+            dirs[:] = []
+            continue
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+        dirs.sort()
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Index files, archives, Git status, and SHA-256 hashes.")
+    parser.add_argument("--root", type=Path, required=True, help="Target directory or workspace root to index")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSONL, SQLite, and manifest")
+    args = parser.parse_args()
+
+    records = collect_records(args.root, args.out_dir)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+mkdir -p ~/adpbetty-workspace && cd ~/adpbetty-workspace
+
+for repo in sovereign-global-law-hub yt-sponsor-monitor-hub ldaputils Brandy-lynn-snyder-studio; do
+  if [ ! -d "$repo/.git" ]; then
+    git clone "https://github.com/re1Lucky365/${repo}.git"
+  else
+    git -C "$repo" fetch --all --prune && git -C "$repo" reset --hard origin/main && git -C "$repo" clean -fd
+  fi
+done
+keys-badges-permissions-license.mdscra-userra-mla-reference.mdfrom __future__ import annotations
+
+import csv
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+MILITARY_CSV = REPO_ROOT / "staging" / "us-military" / "scra_userra_tracking_manifest.csv"
+MILITARY_DOC = REPO_ROOT / "docs" / "us-military" / "scra-userra-mla-reference.md"
+
+GOVERNANCE_CSV = REPO_ROOT / "staging" / "security" / "keys_badges_permissions_license_manifest.csv"
+GOVERNANCE_DOC = REPO_ROOT / "docs" / "security" / "keys-badges-permissions-license.md"
+
+
+def test_military_reference_doc_contains_all_manifest_rule_ids() -> None:
+    doc_text = MILITARY_DOC.read_text(encoding="utf-8")
+    with MILITARY_CSV.open("r", encoding="utf-8", newline="") as handle:
+        rule_ids = [row["rule_id"].strip() for row in csv.DictReader(handle)]
+
+    assert rule_ids, "Expected at least one rule_id in military staging CSV"
+    missing = [rid for rid in rule_ids if rid not in doc_text]
+    assert not missing, f"Rule IDs missing from {MILITARY_DOC.name}: {missing}"
+
+
+def test_governance_reference_doc_contains_all_manifest_artifact_ids() -> None:
+    doc_text = GOVERNANCE_DOC.read_text(encoding="utf-8")
+    with GOVERNANCE_CSV.open("r", encoding="utf-8", newline="") as handle:
+        artifact_ids = [row["artifact_id"].strip() for row in csv.DictReader(handle)]
+
+    assert artifact_ids, "Expected at least one artifact_id in governance staging CSV"
+    missing = [aid for aid in artifact_ids if aid not in doc_text]
+    assert not missing, f"Artifact IDs missing from {GOVERNANCE_DOC.name}: {missing}"
+scra-userra-mla-reference.md
+SHELL := /usr/bin/env bash
+PYTHON := python3
+STORE_BASE := /tmp/sovereign_law_hub_verify
+
+.PHONY: test validate-staging-rows verify-docs-sync ingest-military ingest-governance verify-invariants verify-all lock-staging clean
+
+validate-staging-rows:
+	pytest -v pipelines/test_staging_schema_rows.py
+
+verify-docs-sync:
+	pytest -v pipelines/test_docs_manifest_sync.py
+
+test: validate-staging-rows verify-docs-sync
+	pytest -v \
+		pipelines/test_ingest_scra_userra.py \
+		pipelines/test_ingest_governance_artifacts.py \
+		pipelines/test_check_governance_invariants.py
+
+ingest-military: validate-staging-rows
+	$(PYTHON) pipelines/ingest_scra_userra.py \
+		--staging-csv staging/us-military/scra_userra_tracking_manifest.csv \
+		--schema schemas/us-military-statutory-record.schema.json \
+		--out-dir $(STORE_BASE)/military
+	(cd $(STORE_BASE)/military && sha256sum -c MANIFEST.sha256)
+
+ingest-governance: validate-staging-rows
+	$(PYTHON) pipelines/ingest_governance_artifacts.py \
+		--staging-csv staging/security/keys_badges_permissions_license_manifest.csv \
+		--schema schemas/key-badge-permission-license.schema.json \
+		--out-dir $(STORE_BASE)/governance
+	(cd $(STORE_BASE)/governance && sha256sum -c MANIFEST.sha256)
+
+verify-invariants: ingest-governance
+	$(PYTHON) pipelines/check_governance_invariants.py \
+		--jsonl $(STORE_BASE)/governance/governance_artifacts.jsonl \
+		--repo-root .
+
+verify-all: test ingest-military verify-invariants
+	sqlite3 -header -column $(STORE_BASE)/governance/governance_hub.sqlite "SELECT * FROM governance_domain_summary;"
+	sqlite3 -header -column $(STORE_BASE)/military/military_law_hub.sqlite "SELECT * FROM rules_by_statute;"
+
+lock-staging:
+	chmod -R u=rx,go=rx staging/
+	find staging/ -type f -exec chmod 0444 {} +
+
+clean:
+	rm -rf $(STORE_BASE)
+name: Sovereign Global Law Hub CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-pipelines-and-invariants:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip jsonschema pytest
+
+      - name: Verify docs and staging CSV alignment
+        run: make verify-docs-sync
+
+      - name: Run full test suite, SQLite views, and invariant checks
+        run: make verify-all
+3.1
+# 1. Check doc-to-manifest sync and row-level schema compliance
+make verify-docs-sync
+make validate-staging-rows
+
+# 2. Run full verification pipeline and SQLite view summaries
+make verify-all
+
+# 3. Lock staging inputs read-only and seal offline bundle + SHA-256 digest
+make lock-staging
+bash scripts/seal_law_hub_bundle.sh
+bundle.sh
+DOC.nameREADME.mdyt-sponsor-monitor-hub/
+├── .github/
+│   └── workflows/
+│       └── ci-monitor-pipeline.yml
+├── config/
+│   └── one_way_egress_policy.yaml
+├── schemas/
+│   ├── youtube_channel.schema.json
+│   └── youtube_sponsor.schema.json
+├── pipelines/
+│   └── ingest_yt_sponsors.py
+├── tests/
+│   └── test_yt_sponsor_pipeline.py
+├── data/
+│   ├── staging/          # Read-only drop zone (One-Way-In)
+│   └── store/            # Append-only SQLite, JSONL, MANIFEST.sha256
+├── Makefile
+└── README.md
+ci-monitor-pipeline.ymlone_way_egress_policy.yamltest_yt_sponsor_pipeline.pypipeline_id: "adpBetty-global-yt-sponsor-monitor"
+owner: "re1Lucky365"
+architecture_mode: "one_way_in_no_way_out"
+default_effect: "deny"
+
+ingress:
+  zone: "VLAN_20_WORKLOADS"
+  allowed_sources:
+    - "youtube_data_api_v3"
+    - "sponsor_disclosure_feeds"
+    - "adpbetty_telemetry_stream"
+  validation_required: true
+  deduplication: "sha256_canonical"
+
+storage_boundary:
+  zone: "VLAN_30_BACKUP"
+  write_mode: "append_only"
+  egress_permitted: false
+  external_network_access: "blocked"
+  integrity_verification: "MANIFEST.sha256"
+  retention_policy: "immutable_ledger"
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_channel.schema.json",
+  "title": "YouTubeChannelRecord",
+  "type": "object",
+  "required": ["record_id", "channel_id", "handle", "platform", "pipeline_tag", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "handle": { "type": "string", "pattern": "^@[a-zA-Z0-9._-]+$" },
+    "title": { "type": "string", "minLength": 1 },
+    "platform": { "type": "string", "const": "youtube" },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "subscriber_count": { "type": "integer", "minimum": 0 },
+    "video_count": { "type": "integer", "minimum": 0 },
+    "monetization_status": { "type": "string", "enum": ["active", "limited", "demonetized", "unknown"] },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_sponsor.schema.json",
+  "title": "YouTubeSponsorRecord",
+  "type": "object",
+  "required": ["record_id", "sponsor_id", "sponsor_name", "channel_id", "video_id", "pipeline_tag", "status", "ingested_at"],
+  "additionalProperties": false,
+  "properties": {
+    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sponsor_id": { "type": "string", "minLength": 3 },
+    "sponsor_name": { "type": "string", "minLength": 1 },
+    "category": { "type": "string" },
+    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
+    "video_id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{11}$" },
+    "disclosure_type": { "type": "string", "enum": ["paid_promotion", "affiliate", "brand_deal", "unverified"] },
+    "deliverable_url": { "type": "string", "format": "uri" },
+    "status": { "type": "string", "enum": ["active", "pending", "completed", "flagged"] },
+    "pipeline_tag": { "type": "string", "const": "adpBetty" },
+    "ingested_at": { "type": "string", "format": "date-time" }
+  }
+}
+#!/usr/bin/env python3
+"""One-Way-In / No-Way-Out YouTube Channel & Sponsor Pipeline (adpBetty)."""
+
+import csv
+import hashlib
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from jsonschema import validate
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+SCHEMA_DIR = BASE_DIR / "schemas"
+STAGING_DIR = BASE_DIR / "data" / "staging"
+STORE_DIR = BASE_DIR / "data" / "store"
+
+
+def canonical_sha256(payload: dict) -> str:
+    clean = {k: v for k, v in payload.items() if k not in ("record_id", "ingested_at")}
+    raw = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def load_schema(name: str) -> dict:
+    with open(SCHEMA_DIR / name, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def init_db(db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS youtube_channels (
+            record_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
+            handle TEXT NOT NULL,
+            title TEXT,
+            subscriber_count INTEGER,
+            monetization_status TEXT,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS youtube_sponsors (
+            record_id TEXT PRIMARY KEY,
+            sponsor_id TEXT NOT NULL,
+            sponsor_name TEXT NOT NULL,
+            category TEXT,
+            channel_id TEXT NOT NULL,
+            video_id TEXT NOT NULL,
+            disclosure_type TEXT,
+            status TEXT NOT NULL,
+            pipeline_tag TEXT NOT NULL,
+            ingested_at TEXT NOT NULL
+        );
+
+        CREATE VIEW IF NOT EXISTS sponsor_channel_summary AS
+        SELECT
+            c.handle,
+            c.channel_id,
+            COUNT(s.record_id) AS total_sponsorships,
+            SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) AS active_deals
+        FROM youtube_channels c
+        LEFT JOIN youtube_sponsors s ON c.channel_id = s.channel_id
+        GROUP BY c.channel_id, c.handle;
+        """
+    )
+    return conn
+
+
+def write_manifest(store_dir: Path) -> None:
+    manifest_path = store_dir / "MANIFEST.sha256"
+    lines = []
+    for file_path in sorted(store_dir.iterdir()):
+        if file_path.is_file() and file_path.name != "MANIFEST.sha256":
+            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            lines.append(f"{digest}  {file_path.name}")
+    manifest_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def run_ingestion() -> None:
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
+
+    channel_schema = load_schema("youtube_channel.schema.json")
+    sponsor_schema = load_schema("youtube_sponsor.schema.json")
+    conn = init_db(STORE_DIR / "adpbetty_yt_monitor.db")
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    for json_file in sorted(STAGING_DIR.glob("*.json")):
+        records = json.loads(json_file.read_text(encoding="utf-8"))
+        if isinstance(rfrom __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+REQUIRED_FIELDS = {
+    "record_id",
+    "domain",
+    "statute",
+    "title",
+    "identifier",
+    "effective_date",
+    "verification_status",
+    "sha256",
+}
+EXPECTED_DOMAINS = {"master_key", "badge", "permission", "license"}
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+DATE_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _load_jsonl_records(jsonl_path: Path) -> list[dict]:
+    assert jsonl_path.is_file(), f"Missing JSONL file: {jsonl_path}"
+    records: list[dict] = []
+    for line_no, raw_line in enumerate(jsonl_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        assert isinstance(rec, dict), f"Line {line_no} is not a JSON object"
+        records.append(rec)
+    assert records, "governance_records.jsonl must contain at least one record"
+    return records
+
+
+def _build_governance_db(records: list[dict], db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS governance_records (
+            record_id TEXT PRIMARY KEY,
+            domain TEXT NOT NULL,
+            statute TEXT NOT NULL,
+            title TEXT NOT NULL,
+            identifier TEXT NOT NULL,
+            effective_date TEXT NOT NULL,
+            verification_status TEXT NOT NULL,
+            sha256 TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE VIEW IF NOT EXISTS governance_domain_summary AS
+        SELECT
+            domain,
+            verification_status,
+            COUNT(*) AS record_count
+        FROM governance_records
+        GROUP BY domain, verification_status
+        ORDER BY domain, verification_status
+        """
+    )
+    for rec in records:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO governance_records (
+                record_id, domain, statute, title, identifier,
+                effective_date, verification_status, sha256
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                rec["record_id"],
+                rec["domain"],
+                rec["statute"],
+                rec["title"],
+                rec["identifier"],
+                rec["effective_date"],
+                rec["verification_status"],
+                rec["sha256"],
+            ),
+        )
+    conn.commit()
+    return conn
+
+
+def test_governance_jsonl_schema_and_sha256_format(tmp_path: Path) -> None:
+    jsonl_path = tmp_path / "governance_records.jsonl"
+    sample_rows = [
+        {"record_id": "gov-mk-001", "domain": "master_key", "statute": "GOVERNANCE", "title": "Custodian release attestation signing key policy", "identifier": "key-policy:custodian-gpg-ssh-attestation", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+        {"record_id": "gov-mk-002", "domain": "master_key", "statute": "GOVERNANCE", "title": "ZTV1 vault PBKDF2HMAC-SHA256 + Fernet key derivation standard", "identifier": "key-kdf:pbkdf2-hmac-sha256-fernet", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"},
+        {"record_id": "gov-bdg-001", "domain": "badge", "statute": "GOVERNANCE", "title": "SHA-256 manifest verification badge rule", "identifier": "badge:sha256-verified", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"},
+        {"record_id": "gov-bdg-002", "domain": "badge", "statute": "GOVERNANCE", "title": "Pending audit or checksum badge rule", "identifier": "badge:needs-sha256", "effective_date": "2026-11-26", "verification_status": "pending_review", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"record_id": "gov-prm-001", "domain": "permission", "statute": "GOVERNANCE", "title": "Protected main branch signed commits and no force push", "identifier": "branch:main:signed-commits-and-no-force-push", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4"},
+        {"record_id": "gov-prm-002", "domain": "permission", "statute": "GOVERNANCE", "title": "Read-only staging and output directory lock", "identifier": "fs-acl:chmod-a-w-staging-outputs", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"},
+        {"record_id": "gov-lic-001", "domain": "license", "statute": "GOVERNANCE", "title": "Canonical SPDX repository license declaration", "identifier": "spdx:MIT", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"},
+        {"record_id": "gov-lic-002", "domain": "license", "statute": "GOVERNANCE", "title": "Per-file SPDX license identifier header check", "identifier": "spdx-header:required-on-source", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"},
+    ]
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in sample_rows) + "\n", encoding="utf-8")
+
+    records = _load_jsonl_records(jsonl_path)
+    seen_ids: set[str] = set()
+
+    for rec in records:
+        missing = REQUIRED_FIELDS - set(rec.keys())
+        assert not missing, f"Missing required fields {missing} in record {rec}"
+
+        for field in ("record_id", "domain", "statute", "title", "identifier", "verification_status"):
+            assert isinstance(rec[field], str) and rec[field].strip(), f"Invalid {field} in {rec}"
+
+        assert rec["record_id"] not in seen_ids, f"Duplicate record_id: {rec['record_id']}"
+        seen_ids.add(rec["record_id"])
+
+        assert DATE_ISO_RE.match(rec["effective_date"]), f"Invalid effective_date: {rec['effective_date']}"
+        assert SHA256_HEX_RE.match(rec["sha256"]), f"Invalid SHA-256 hex digest: {rec['sha256']}"
+
+
+def test_governance_domain_summary_counts_across_four_domains(tmp_path: Path) -> None:
+    jsonl_path = tmp_path / "governance_records.jsonl"
+    db_path = tmp_path / "governance.db"
+    sample_rows = [
+        {"record_id": "gov-mk-001", "domain": "master_key", "statute": "GOVERNANCE", "title": "Custodian release attestation signing key policy", "identifier": "key-policy:custodian-gpg-ssh-attestation", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+        {"record_id": "gov-mk-002", "domain": "master_key", "statute": "GOVERNANCE", "title": "ZTV1 vault PBKDF2HMAC-SHA256 + Fernet key derivation standard", "identifier": "key-kdf:pbkdf2-hmac-sha256-fernet", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"},
+        {"record_id": "gov-bdg-001", "domain": "badge", "statute": "GOVERNANCE", "title": "SHA-256 manifest verification badge rule", "identifier": "badge:sha256-verified", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"},
+        {"record_id": "gov-bdg-002", "domain": "badge", "statute": "GOVERNANCE", "title": "Pending audit or checksum badge rule", "identifier": "badge:needs-sha256", "effective_date": "2026-11-26", "verification_status": "pending_review", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"record_id": "gov-prm-001", "domain": "permission", "statute": "GOVERNANCE", "title": "Protected main branch signed commits and no force push", "identifier": "branch:main:signed-commits-and-no-force-push", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4"},
+        {"record_id": "gov-prm-002", "domain": "permission", "statute": "GOVERNANCE", "title": "Read-only staging and output directory lock", "identifier": "fs-acl:chmod-a-w-staging-outputs", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"},
+        {"record_id": "gov-lic-001", "domain": "license", "statute": "GOVERNANCE", "title": "Canonical SPDX repository license declaration", "identifier": "spdx:MIT", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"},
+        {"record_id": "gov-lic-002", "domain": "license", "statute": "GOVERNANCE", "title": "Per-file SPDX license identifier header check", "identifier": "spdx-header:required-on-source", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"},
+    ]
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in sample_rows) + "\n", encoding="utf-8")
+
+    records = _load_jsonl_records(jsonl_path)
+    conn = _build_governance_db(records, db_path)
+    try:
+        rows = conn.execute(
+            "SELECT domain, verification_status, record_count FROM governance_domain_summary"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    totals_by_domain: dict[str, int] = {}
+    for domain, _status, count in rows:
+        totals_by_domain[domain] = totals_by_domain.get(domain, 0) + int(count)
+
+    assert set(totals_by_domain.keys()) == EXPECTED_DOMAINS
+    assert totals_by_domain == {
+        "master_key": 2,
+        "badge": 2,
+        "permission": 2,
+        "license": 2,
+    }
+    assert ("badge", "verified", 1) in rows
+    assert ("badge", "pending_review", 1) in rows
+keys-badges-permissions-license.mdscra-userra-mla-reference.mdfrom2026-11-2from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+REQUIRED_FIELDS = {
+    "record_id",
+    "domain",
+    "statute",
+    "title",
+    "identifier",
+    "effective_date",
+    "verification_status",
+    "sha256",
+}
+EXPECTED_DOMAINS = {"master_key", "badge", "permission", "license"}
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+DATE_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _load_jsonl_records(jsonl_path: Path) -> list[dict]:
+    assert jsonl_path.is_file(), f"Missing JSONL file: {jsonl_path}"
+    records: list[dict] = []
+    for line_no, raw_line in enumerate(jsonl_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        assert isinstance(rec, dict), f"Line {line_no} is not a JSON object"
+        records.append(rec)
+    assert records, "governance_records.jsonl must contain at least one record"
+    return records
+
+
+def _build_governance_db(records: list[dict], db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS governance_records (
+            record_id TEXT PRIMARY KEY,
+            domain TEXT NOT NULL,
+            statute TEXT NOT NULL,
+            title TEXT NOT NULL,
+            identifier TEXT NOT NULL,
+            effective_date TEXT NOT NULL,
+            verification_status TEXT NOT NULL,
+            sha256 TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE VIEW IF NOT EXISTS governance_domain_summary AS
+        SELECT
+            domain,
+            verification_status,
+            COUNT(*) AS record_count
+        FROM governance_records
+        GROUP BY domain, verification_status
+        ORDER BY domain, verification_status
+        """
+    )
+    for rec in records:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO governance_records (
+                record_id, domain, statute, title, identifier,
+                effective_date, verification_status, sha256
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                rec["record_id"],
+                rec["domain"],
+                rec["statute"],
+                rec["title"],
+                rec["identifier"],
+                rec["effective_date"],
+                rec["verification_status"],
+                rec["sha256"],
+            ),
+        )
+    conn.commit()
+    return conn
+
+
+def test_governance_jsonl_schema_and_sha256_format(tmp_path: Path) -> None:
+    jsonl_path = tmp_path / "governance_records.jsonl"
+    sample_rows = [
+        {"record_id": "gov-mk-001", "domain": "master_key", "statute": "GOVERNANCE", "title": "Custodian release attestation signing key policy", "identifier": "key-policy:custodian-gpg-ssh-attestation", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+        {"record_id": "gov-mk-002", "domain": "master_key", "statute": "GOVERNANCE", "title": "ZTV1 vault PBKDF2HMAC-SHA256 + Fernet key derivation standard", "identifier": "key-kdf:pbkdf2-hmac-sha256-fernet", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"},
+        {"record_id": "gov-bdg-001", "domain": "badge", "statute": "GOVERNANCE", "title": "SHA-256 manifest verification badge rule", "identifier": "badge:sha256-verified", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"},
+        {"record_id": "gov-bdg-002", "domain": "badge", "statute": "GOVERNANCE", "title": "Pending audit or checksum badge rule", "identifier": "badge:needs-sha256", "effective_date": "2026-11-26", "verification_status": "pending_review", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"record_id": "gov-prm-001", "domain": "permission", "statute": "GOVERNANCE", "title": "Protected main branch signed commits and no force push", "identifier": "branch:main:signed-commits-and-no-force-push", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4"},
+        {"record_id": "gov-prm-002", "domain": "permission", "statute": "GOVERNANCE", "title": "Read-only staging and output directory lock", "identifier": "fs-acl:chmod-a-w-staging-outputs", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"},
+        {"record_id": "gov-lic-001", "domain": "license", "statute": "GOVERNANCE", "title": "Canonical SPDX repository license declaration", "identifier": "spdx:MIT", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"},
+        {"record_id": "gov-lic-002", "domain": "license", "statute": "GOVERNANCE", "title": "Per-file SPDX license identifier header check", "identifier": "spdx-header:required-on-source", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"},
+    ]
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in sample_rows) + "\n", encoding="utf-8")
+
+    records = _load_jsonl_records(jsonl_path)
+    seen_ids: set[str] = set()
+
+    for rec in records:
+        missing = REQUIRED_FIELDS - set(rec.keys())
+        assert not missing, f"Missing required fields {missing} in record {rec}"
+
+        for field in ("record_id", "domain", "statute", "title", "identifier", "verification_status"):
+            assert isinstance(rec[field], str) and rec[field].strip(), f"Invalid {field} in {rec}"
+
+        assert rec["record_id"] not in seen_ids, f"Duplicate record_id: {rec['record_id']}"
+        seen_ids.add(rec["record_id"])
+
+        assert DATE_ISO_RE.match(rec["effective_date"]), f"Invalid effective_date: {rec['effective_date']}"
+        assert SHA256_HEX_RE.match(rec["sha256"]), f"Invalid SHA-256 hex digest: {rec['sha256']}"
+
+
+def test_governance_domain_summary_counts_across_four_domains(tmp_path: Path) -> None:
+    jsonl_path = tmp_path / "governance_records.jsonl"
+    db_path = tmp_path / "governance.db"
+    sample_rows = [
+        {"record_id": "gov-mk-001", "domain": "master_key", "statute": "GOVERNANCE", "title": "Custodian release attestation signing key policy", "identifier": "key-policy:custodian-gpg-ssh-attestation", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"},
+        {"record_id": "gov-mk-002", "domain": "master_key", "statute": "GOVERNANCE", "title": "ZTV1 vault PBKDF2HMAC-SHA256 + Fernet key derivation standard", "identifier": "key-kdf:pbkdf2-hmac-sha256-fernet", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae"},
+        {"record_id": "gov-bdg-001", "domain": "badge", "statute": "GOVERNANCE", "title": "SHA-256 manifest verification badge rule", "identifier": "badge:sha256-verified", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4b227777d4dd1fc61c6f884f48641d02b4d121d3fd328cb08b5531fcacdabf8a"},
+        {"record_id": "gov-bdg-002", "domain": "badge", "statute": "GOVERNANCE", "title": "Pending audit or checksum badge rule", "identifier": "badge:needs-sha256", "effective_date": "2026-11-26", "verification_status": "pending_review", "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+        {"record_id": "gov-prm-001", "domain": "permission", "statute": "GOVERNANCE", "title": "Protected main branch signed commits and no force push", "identifier": "branch:main:signed-commits-and-no-force-push", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "872e4e50ce9990d8b041330c47c9ddd11bec6b503ae9386a99da8584e9bb12c4"},
+        {"record_id": "gov-prm-002", "domain": "permission", "statute": "GOVERNANCE", "title": "Read-only staging and output directory lock", "identifier": "fs-acl:chmod-a-w-staging-outputs", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b"},
+        {"record_id": "gov-lic-001", "domain": "license", "statute": "GOVERNANCE", "title": "Canonical SPDX repository license declaration", "identifier": "spdx:MIT", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35"},
+        {"record_id": "gov-lic-002", "domain": "license", "statute": "GOVERNANCE", "title": "Per-file SPDX license identifier header check", "identifier": "spdx-header:required-on-source", "effective_date": "2026-11-26", "verification_status": "verified", "sha256": "4e07408562bedb8b60ce05c1decfe3ad16b72230967de01f640b7e4729b49fce"},
+    ]
+    jsonl_path.write_text("\n".join(json.dumps(r) for r in sample_rows) + "\n", encoding="utf-8")
+
+    records = _load_jsonl_records(jsonl_path)
+    conn = _build_governance_db(records, db_path)
+    try:
+        rows = conn.execute(
+            "SELECT domain, verification_status, record_count FROM governance_domain_summary"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    totals_by_domain: dict[str, int] = {}
+    for domain, _status, count in rows:
+        totals_by_domain[domain] = totals_by_domain.get(domain, 0) + int(count)
+
+    assert set(totals_by_domain.keys()) == EXPECTED_DOMAINS
+    assert totals_by_domain == {
+        "master_key": 2,
+        "badge": 2,
+        "permission": 2,
+        "license": 2,
+    }
+    assert ("badge", "verified", 1) in rows
+    assert ("badge", "pending_review", 1) in rows
+branch.returncode#!/usr/bin/env python3
+"""Index files, archive members, Git repository status, and SHA-256 digests into JSONL + SQLite."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {"repo_path": str(repo_dir), "head": "", "branch": "", "dirty": False, "unreachable_objects": 0}
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        if current_path.resolve() == out_resolved or out_resolved in current_path.resolve().parents:
+            dirs[:] = []
+            continue
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+        dirs.sort()
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Index files, archives, Git status, and SHA-256 hashes.")
+    parser.add_argument("--root", type=Path, required=True, help="Target directory or workspace root to index")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for JSONL, SQLite, and manifest")
+    args = parser.parse_args()
+
+    records = collect_records(args.root, args.out_dir)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+mkdir -p ~/adpbetty-workspace && cd ~/adpbetty-workspace
+
+for repo in sovereign-global-law-hub yt-sponsor-monitor-hub ldaputils Brandy-lynn-snyder-studio; do
+  if [ ! -d "$repo/.git" ]; then
+    git clone "https://github.com/re1Lucky365/${repo}.git"
+  else
+    git -C "$repo" fetch --all --prune && git -C "$repo" reset --hard origin/main && git -C "$repo" clean -fd
+  fi
+done
+keys-badges-permissions-license.mdscra-userra-mla-reference.mdfrom __future__ import annotations
+
+import csv
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+MILITARY_CSV = REPO_ROOT / "staging" / "us-military" / "scra_userra_tracking_manifest.csv"
+MILITARY_DOC = REPO_ROOT / "docs" / "us-military" / "scra-userra-mla-reference.md"
+
+GOVERNANCE_CSV = REPO_ROOT / "staging" / "security" / "keys_badges_permissions_license_manifest.csv"
+GOVERNANCE_DOC = REPO_ROOT / "docs" / "security" / "keys-badges-permissions-license.md"
+
+
+def test_military_reference_doc_contains_all_manifest_rule_ids() -> None:
+    doc_text = MILITARY_DOC.read_text(encoding="utf-8")
+    with MILITARY_CSV.open("r", encoding="utf-8", newline="") as handle:
+        rule_ids = [row["rule_id"].strip() for row in csv.DictReader(handle)]
+
+    assert rule_ids, "Expected at least one rule_id in m30413413422https://play.google.com/store/apps/details?id=com.scopely.monopolygohttps://play.google.com/store/apps/details?id=com.scopely.monopolygo#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, and SHA-256.")
+    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
+    )
+    args = parser.parse_args()
+
+    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
+    records = collect_records(args.root, args.out_dir, excludes)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="${ROOT_DIR:-$HOME/adpbetty-workspace}"
+OUT_BASE="${OUT_BASE:-$HOME/adpbetty-tracking}"
+TRACKER_PY="${TRACKER_PY:-$HOME/adpbetty-workspace/master_auto_track.py}"
+LAW_HUB_DIR="${LAW_HUB_DIR:-$ROOT_DIR/sovereign-global-law-hub}"
+LOCK_FILE="${LOCK_FILE:-/tmp/master_auto_tracker.lock}"
+
+mkdir -p "$OUT_BASE"
+exec 9>"$LOCK_FILE"
+flock -n 9 || {
+  echo "[*] Another master_auto_tracker run is already in progress; exiting."
+  exit 0
+}
+
+STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+OUT_DIR="${OUT_BASE}/run_${STAMP}"
+mkdir -p "$OUT_DIR"
+
+python3 "$TRACKER_PY" --root "$ROOT_DIR" --out-dir "$OUT_DIR"
+
+if [ -d "$LAW_HUB_DIR" ] && [ -f "$LAW_HUB_DIR/Makefile" ]; then
+  if grep -q '^verify-docs-sync:' "$LAW_HUB_DIR/Makefile"; then
+    make -C "$LAW_HUB_DIR" verify-docs-sync
+  fi
+fi
+
+(
+  cd "$OUT_DIR"
+  sha256sum -c MASTER_MANIFEST.sha256
+)
+
+chmod -R a-w "$OUT_DIR"
+ln -sfn "$OUT_DIR" "${OUT_BASE}/latest"
+echo "[+] Sealed read-only snapshot at $OUT_DIR (latest -> $OUT_DIR)"
+[Unit]
+Description=Master Auto Tracker Snapshot & Verification
+
+[Service]
+Type=oneshot
+ExecStart=%h/adpbetty-workspace/master_auto_tracker.sh
+9[Unit]
+Description=Run Master Auto Tracker Every 6 Hours
+
+[Timer]
+OnBootSec=5m
+OnUnitActiveSec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+tracker.shartifact.nameartifact.name
+#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, and SHA-256.")
+    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
+    )
+    args = parser.parse_args()
+
+    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
+    records = collect_records(args.root, args.out_dir, excludes)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def write_master_outputs(records: list[dict], out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, and SHA-256.")
+    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
+    )
+    args = parser.parse_args()
+
+    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
+    records = collect_records(args.root, args.out_dir, excludes)
+    write_master_outputs(records, args.out_dir)
+
+
+if __name__ == "__main__":
+    main()
+head.returncodebranch.returncode1https://play.google.com/store/apps/details?id=com.scopely.monopolygofrom __future__ import annotations
+
+import json
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+REQUIRED_FIELDS = {
+    "record_id",
+    "domain",
+    "statute",
+    "title",
+    "identifier",
+    "effective_date",
+    "verification_status",
+    "sha256",
+}
+EXPECTED_DOMAINS = {"master_key", "badge", "permission", "license"}
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+DATE_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _load_jsonl_records(jsonl_path: Path) -> list[dict]:
+    assert jsonl_path.is_file(), f"Missing JSONL file: {jsonl_path}"
+    records: list[dict] = []
+    for line_no, raw_line in enumerate(jsonl_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw_line.strip()
+        if not line:
+            continue
+        rec = json.loads(line)
+        assert isinstance(rec, dict), f"Line {line_no} is not a JSON object"
+        records.append(rec)
+    assert records, "governance_records.jsonl must contain at least one record"
+    return records
+
+
+def _build_governance_db(records: list[dict], db_path: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS governance_records (
+            record_id TEXT PRIMARY KEY,
+            domain TEXT NOT NULL,
+            statute TEXT NOT NULL,
+            title TEXT NOT NULL,
+            identifier TEXT NOT NULL,
+            effective_date TEXT NOT NULL,
+            verification_status TEXT NOT NULL,
+  Every 6 Hourfrom __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+
+def _load_module(module_path: Path):
+    spec = importlib.util.spec_from_file_location("master_auto_track", module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _invoke_master_auto_track(
+    script_path: Path,
+    baseline_path: Path,
+    current_path: Path,
+    report_jsonl: Path,
+    db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invoke master_auto_track.py via a known Python entrypoint or CLI subprocess."""
+    module = _load_module(script_path)
+
+    for fn_name in ("run_drift_tracker", "run_auto_track", "track_drift", "sync_and_detect_drift"):
+        fn = getattr(module, fn_name, None)
+        if callable(fn):
+            fn(
+                baseline_path=baseline_path,
+                current_path=current_path,
+                report_path=report_jsonl,
+                db_path=db_path,
+            )
+            return
+
+    main_fn = getattr(module, "main", None)
+    argv = [
+        str(script_path),
+        "--baseline",
+        str(baseline_path),
+        "--current",
+        str(current_path),
+        "--report",
+        str(report_jsonl),
+        "--db",
+        str(db_path),
+    ]
+    if callable(main_fn):
+        monkeypatch.setattr(sys, "argv", argv)
+        result = main_fn()
+        if isinstance(result, int) and result != 0:
+            raise AssertionError(f"master_auto_track.main() exited with {result}")
+        return
+
+    proc = subprocess.run(
+        [sys.executable, *argv],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"master_auto_track.py failed (rc={proc.returncode}):\n"
+            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+
+
+def _read_jsonl(report_jsonl: Path) -> list[dict[str, Any]]:
+    assert report_jsonl.exists(), f"Expected {report_jsonl} to be created"
+    lines = [line.strip() for line in report_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in lines]
+
+
+def _read_drift_summary(db_path: Path) -> list[dict[str, Any]]:
+    assert db_path.exists(), f"Expected SQLite DB {db_path} to be created"
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        obj = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = 'drift_summary'"
+        ).fetchone()
+        assert obj is not None, "Expected table or view 'drift_summary' in SQLite database"
+        rows = conn.execute("SELECT * FROM drift_summary").fetchall()
+        return [dict(row) for row in rows]
+
+
+def _extract_drift_type(entry: dict[str, Any]) -> str:
+    for key in ("drift_type", "change_type", "status", "event_type", "kind", "action"):
+        val = entry.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lower()
+    return json.dumps(entry, sort_keys=True).lower()
+
+
+def _extract_item_id(entry: dict[str, Any]) -> str:
+    for key in ("item_id", "id", "record_id", "key", "name", "target_id"):
+        val = entry.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return json.dumps(entry, sort_keys=True)
+
+
+def test_missing_and_changed_items_logged_to_jsonl_and_sqlite_drift_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = repo_root / "master_auto_track.py"
+    if not script_path.exists():
+        # Fallback if placed under scripts/
+        script_path = repo_root / "scripts" / "master_auto_track.py"
+    assert script_path.exists(), "Could not locate master_auto_track.py"
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    current_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb999", "version": 2},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+
+    # 1. Verify drift_report.jsonl contains both missing and changed entries, excluding unchanged
+    entries = _read_jsonl(report_jsonl)
+    assert len(entries) >= 2, f"Expected at least 2 drift entries, got {entries}"
+
+    by_id = {_extract_item_id(e): e for e in entries}
+    assert "item-missing" in by_id, f"Missing item not found in drift_report.jsonl: {entries}"
+    assert "item-changed" in by_id, f"Changed item not found in drift_report.jsonl: {entries}"
+    assert "item-unchanged" not in by_id, "Unchanged item should not be logged as drift"
+
+    missing_type = _extract_drift_type(by_id["item-missing"])
+    changed_type = _extract_drift_type(by_id["item-changed"])
+    assert any(token in missing_type for token in ("missing", "removed", "absent", "deleted")), (
+        f"Unexpected drift classification for missing item: {by_id['item-missing']}"
+    )
+    assert any(token in changed_type for token in ("changed", "modified", "updated", "drift")), (
+        f"Unexpected drift classification for changed item: {by_id['item-changed']}"
+    )
+
+    # 2. Verify SQLite drift_summary reflects missing and changed counts/records
+    summary_rows = _read_drift_summary(db_path)
+    assert len(summary_rows) >= 1, "Expected rows in SQLite drift_summary"
+
+    flattened_summary = " ".join(
+        f"{k}={v}" for row in summary_rows for k, v in row.items() if v is not None
+    ).lower()
+
+    assert any(token in flattened_summary for token in ("missing", "removed", "absent")), (
+        f"Expected missing count/status in drift_summary, got: {summary_rows}"
+    )
+    assert any(token in flattened_summary for token in ("changed", "modified", "updated")), (
+        f"Expected changed count/status in drift_summary, got: {summary_rows}"
+    )
+
+    # Check numeric counts when summary uses aggregate columns (e.g., missing_count, changed_count, total_drift)
+    numeric_values = [
+        v for row in summary_rows for v in row.values() if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
+    assert any(v >= 1 for v in numeric_values), (
+        f"Expected positive drift count in drift_summary rows, got: {summary_rows}"
+    )
+artifact.nameartifact.namefrom __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+
+def _load_module(module_path: Path):
+    spec = importlib.util.spec_from_file_location("master_auto_track", module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _invoke_master_auto_track(
+    script_path: Path,
+    baseline_path: Path,
+    current_path: Path,
+    report_jsonl: Path,
+    db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invoke master_auto_track.py via a known Python entrypoint or CLI subprocess."""
+    module = _load_module(script_path)
+
+    for fn_name in ("run_drift_tracker", "run_auto_track", "track_drift", "sync_and_detect_drift"):
+        fn = getattr(module, fn_name, None)
+        if callable(fn):
+            fn(
+                baseline_path=baseline_path,
+                current_path=current_path,
+                report_path=report_jsonl,
+                db_path=db_path,
+            )
+            return
+
+    main_fn = getattr(module, "main", None)
+    argv = [
+        str(script_path),
+        "--baseline",
+        str(baseline_path),
+        "--current",
+        str(current_path),
+        "--report",
+        str(report_jsonl),
+        "--db",
+        str(db_path),
+    ]
+    if callable(main_fn):
+        monkeypatch.setattr(sys, "argv", argv)
+        result = main_fn()
+        if isinstance(result, int) and result != 0:
+            raise AssertionError(f"master_auto_track.main() exited with {result}")
+        return
+
+    proc = subprocess.run(
+        [sys.executable, *argv],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"master_auto_track.py failed (rc={proc.returncode}):\n"
+            f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+        )
+
+
+def _read_jsonl(report_jsonl: Path) -> list[dict[str, Any]]:
+    assert report_jsonl.exists(), f"Expected {report_jsonl} to be created"
+    lines = [line.strip() for line in report_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in lines]
+
+
+def _read_drift_summary(db_path: Path) -> list[dict[str, Any]]:
+    assert db_path.exists(), f"Expected SQLite DB {db_path} to be created"
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        obj = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = 'drift_summary'"
+        ).fetchone()
+        assert obj is not None, "Expected table or view 'drift_summary' in SQLite database"
+        rows = conn.execute("SELECT * FROM drift_summary").fetchall()
+        return [dict(row) for row in rows]
+
+
+def _extract_drift_type(entry: dict[str, Any]) -> str:
+    for key in ("drift_type", "change_type", "status", "event_type", "kind", "action"):
+        val = entry.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip().lower()
+    return json.dumps(entry, sort_keys=True).lower()
+
+
+def _extract_item_id(entry: dict[str, Any]) -> str:
+    for key in ("item_id", "id", "record_id", "key", "name", "target_id"):
+        val = entry.get(key)
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return json.dumps(entry, sort_keys=True)
+
+
+def test_missing_and_changed_items_logged_to_jsonl_and_sqlite_drift_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = repo_root / "master_auto_track.py"
+    if not script_path.exists():
+        # Fallback if placed under scripts/
+        script_path = repo_root / "scripts" / "master_auto_track.py"
+    assert script_path.exists(), "Could not locate master_auto_track.py"
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    current_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb999", "version": 2},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+
+    # 1. Verify drift_report.jsonl contains both missing and changed entries, excluding unchanged
+    entries = _read_jsonl(report_jsonl)
+    assert len(entries) >= 2, f"Expected at least 2 drift entries, got {entries}"
+
+    by_id = {_extract_item_id(e): e for e in entries}
+    assert "item-missing" in by_id, f"Missing item not found in drift_report.jsonl: {entries}"
+    assert "item-changed" in by_id, f"Changed item not found in drift_report.jsonl: {entries}"
+    assert "item-unchanged" not in by_id, "Unchanged item should not be logged as drift"
+
+    missing_type = _extract_drift_type(by_id["item-missing"])
+    changed_type = _extract_drift_type(by_id["item-changed"])
+    assert any(token in missing_type for token in ("missing", "removed", "absent", "deleted")), (
+        f"Unexpected drift classification for missing item: {by_id['item-missing']}"
+    )
+    assert any(token in changed_type for token in ("changed", "modified", "updated", "drift")), (
+        f"Unexpected drift classification for changed item: {by_id['item-changed']}"
+    )
+
+    # 2. Verify SQLite drift_summary reflects missing and changed counts/records
+    summary_rows = _read_drift_summary(db_path)
+    assert len(summary_rows) >= 1, "Expected rows in SQLite drift_summary"
+
+    flattened_summary = " ".join(
+        f"{k}={v}" for row in summary_rows for k, v in row.items() if v is not None
+    ).lower()
+
+    assert any(token in flattened_summary for token in ("missing", "removed", "absent")), (
+        f"Expected missing count/status in drift_summary, got: {summary_rows}"
+    )
+    assert any(token in flattened_summary for token in ("changed", "modified", "updated")), (
+        f"Expected changed count/status in drift_summary, got: {summary_rows}"
+    )
+
+    # Check numeric counts when summary uses aggregate columns (e.g., missing_count, changed_count, total_drift)
+    numeric_values = [
+        v for row in summary_rows for v in row.values() if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
+    assert any(v >= 1 for v in numeric_values), (
+        f"Expected positive drift count in drift_summary rows, got: {summary_rows}"
+    )
+artifact.nameartifact.namedef test_idempotent_rerun_does_not_duplicate_jsonl_or_double_count_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = repo_root / "master_auto_track.py"
+    if not script_path.exists():
+        script_path = repo_root / "scripts" / "master_auto_track.py"
+    assert script_path.exists(), "Could not locate master_auto_track.py"
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    current_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb999", "version": 2},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    # First run
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+    first_entries = _read_jsonl(report_jsonl)
+    first_summary = _read_drift_summary(db_path)
+
+    # Second run with identical baseline and current inputs
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+    second_entries = _read_jsonl(report_jsonl)
+    second_summary = _read_drift_summary(db_path)
+
+    # Assert no duplicate JSONL lines on re-run
+    assert len(second_entries) == len(first_entries), (
+        f"Expected idempotent JSONL entry count ({len(first_entries)}), got {len(second_entries)}"
+    )
+    first_canonical = sorted(json.dumps(e, sort_keys=True) for e in first_entries)
+    second_canonical = sorted(json.dumps(e, sort_keys=True) for e in second_entries)
+    assert second_canonical == first_canonical, "Re-run modified or duplicated drift_report.jsonl entries"
+
+    # Assert SQLite drift_summary counts/rows are not double-counted
+    assert len(second_summary) == len(first_summary), (
+        f"Expected idempotent drift_summary row count ({len(first_summary)}), got {len(second_summary)}"
+    )
+
+    first_numbers = sorted(
+        v
+        for row in first_summary
+        for v in row.values()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    )
+    second_numbers = sorted(
+        v
+        for row in second_summary
+        for v in row.values()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    )
+    assert second_numbers == first_numbers, (
+        f"Drift summary numeric totals changed across idempotent re-run: {first_summary} -> {second_summary}"
+    )
+def test_recovery_or_reappearance_updates_drift_report_and_summary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = repo_root / "master_auto_track.py"
+    if not script_path.exists():
+        script_path = repo_root / "scripts" / "master_auto_track.py"
+    assert script_path.exists(), "Could not locate master_auto_track.py"
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    drifted_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb999", "version": 2},
+    ]
+    restored_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(drifted_items, indent=2), encoding="utf-8")
+
+    # Run 1: introduce missing and changed drift
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+    drifted_entries = _read_jsonl(report_jsonl)
+    assert len(drifted_entries) >= 2
+
+    # Run 2: restore missing and changed items to baseline values
+    current_path.write_text(json.dumps(restored_items, indent=2), encoding="utf-8")
+    _invoke_master_auto_track(
+        script_path=script_path,
+        baseline_path=baseline_path,
+        current_path=current_path,
+        report_jsonl=report_jsonl,
+        db_path=db_path,
+        monkeypatch=monkeypatch,
+    )
+
+    restored_entries = _read_jsonl(report_jsonl)
+    restored_by_id = {_extract_item_id(e): e for e in restored_entries}
+
+    # Check either zero active drift entries or explicit recovery/resolved status
+    for item_id in ("item-missing", "item-changed"):
+        if item_id in restored_by_id:
+            drift_type = _extract_drift_type(restored_by_id[item_id])
+            assert any(
+                token in drift_type for token in ("recovered", "restored", "reappeared", "resolved", "ok", "clean")
+            ), f"Expected recovery status for {item_id}, got: {restored_by_id[item_id]}"
+
+    summary_rows = _read_drift_summary(db_path)
+    assert len(summary_rows) >= 1
+    numeric_values = [
+        v
+        for row in summary_rows
+        for v in row.values()
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+    ]
+    # If summary tracks aggregate drift counts, active missing/changed counts should drop to 0
+    assert any(v == 0 for v in numeric_values), (
+        f"Expected zero active drift count in drift_summary after restoration, got: {summary_rows}"
+    )
+from __future__ import annotations
+
+import json
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+# Contract constants — align with master_auto_track.py argparse & SQLite DDL
+EXPECTED_CLI_FLAGS: dict[str, str] = {
+    "baseline": "--baseline",
+    "current": "--current",
+    "report": "--report",
+    "db": "--db",
+}
+
+# Maps exact SQLite column name -> normalized SQLite type family ("INTEGER", "TEXT", "REAL", "BLOB")
+EXPECTED_DRIFT_SUMMARY_SCHEMA: dict[str, str] = {
+    "run_id": "TEXT",
+    "total_items": "INTEGER",
+    "missing_count": "INTEGER",
+    "changed_count": "INTEGER",
+    "unchanged_count": "INTEGER",
+    "recorded_at": "TEXT",
+}
+
+
+def _normalize_sqlite_type(declared_type: str | None) -> str:
+    raw = (declared_type or "").strip().upper()
+    base = raw.split("(", 1)[0].strip()
+    if "INT" in base:
+        return "INTEGER"
+    if any(tok in base for tok in ("CHAR", "CLOB", "TEXT", "VARCHAR")):
+        return "TEXT"
+    if any(tok in base for tok in ("REAL", "FLOA", "DOUB")):
+        return "REAL"
+    if base == "BLOB":
+        return "BLOB"
+    return base or "NONE"
+
+
+def _resolve_script_path() -> Path:
+    repo_root = Path(__file__).resolve().parents[1]
+    for candidate in (repo_root / "master_auto_track.py", repo_root / "scripts" / "master_auto_track.py"):
+        if candidate.exists():
+            return candidate
+    pytest.fail("Could not locate master_auto_track.py at repository root or scripts/")
+
+
+def _run_cli(script_path: Path, args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(script_path), *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _build_cli_args(
+    baseline_path: Path,
+    current_path: Path,
+    report_jsonl: Path,
+    db_path: Path,
+) -> list[str]:
+    return [
+        EXPECTED_CLI_FLAGS["baseline"],
+        str(baseline_path),
+        EXPECTED_CLI_FLAGS["current"],
+        str(current_path),
+        EXPECTED_CLI_FLAGS["report"],
+        str(report_jsonl),
+        EXPECTED_CLI_FLAGS["db"],
+        str(db_path),
+    ]
+
+
+def _read_jsonl(report_jsonl: Path) -> list[dict[str, Any]]:
+    assert report_jsonl.is_file(), f"Missing JSONL report: {report_jsonl}"
+    lines = [line.strip() for line in report_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in lines]
+
+
+def _assert_drift_summary_schema(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    obj = conn.execute(
+        "SELECT type FROM sqlite_master WHERE name = 'drift_summary' AND type IN ('table', 'view')"
+    ).fetchone()
+    assert obj is not None, "drift_summary table or view does not exist in SQLite DB"
+
+    pragma_rows = conn.execute("PRAGMA table_info('drift_summary')").fetchall()
+    assert pragma_rows, "PRAGMA table_info('drift_summary') returned no columns"
+
+    actual_columns = {row[1]: _normalize_sqlite_type(row[2]) for row in pragma_rows}
+    assert actual_columns == EXPECTED_DRIFT_SUMMARY_SCHEMA, (
+        f"drift_summary schema mismatch.\nExpected: {EXPECTED_DRIFT_SUMMARY_SCHEMA}\nActual:   {actual_columns}"
+    )
+
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute("SELECT * FROM drift_summary").fetchall()
+    return [dict(r) for r in rows]
+
+
+def test_cli_contract_and_nonzero_exit_on_missing_flags_or_inputs(tmp_path: Path) -> None:
+    script_path = _resolve_script_path()
+
+    # 1. Missing required CLI flags must exit non-zero (argparse typically returns 2)
+    missing_flags_proc = _run_cli(script_path, [])
+    assert missing_flags_proc.returncode != 0, "Expected non-zero exit code when required CLI flags are omitted"
+    assert missing_flags_proc.returncode == 2, (
+        f"Expected argparse exit code 2 for missing flags, got {missing_flags_proc.returncode}\n"
+        f"STDERR: {missing_flags_proc.stderr}"
+    )
+
+    # 2. Unknown CLI flag must exit non-zero
+    unknown_flag_proc = _run_cli(script_path, ["--not-a-valid-flag"])
+    assert unknown_flag_proc.returncode != 0
+    assert unknown_flag_proc.returncode == 2
+
+    # 3. Non-existent baseline file must fail with non-zero exit code
+    missing_input_proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=tmp_path / "does_not_exist_baseline.json",
+            current_path=tmp_path / "does_not_exist_current.json",
+            report_jsonl=tmp_path / "drift_report.jsonl",
+            db_path=tmp_path / "drift_track.sqlite",
+        ),
+    )
+    assert missing_input_proc.returncode != 0, "Expected non-zero exit code on missing input snapshot"
+
+
+def test_missing_and_changed_items_exact_exit_jsonl_and_sqlite_schema(tmp_path: Path) -> None:
+    script_path = _resolve_script_path()
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    current_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb999", "version": 2},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=baseline_path,
+            current_path=current_path,
+            report_jsonl=report_jsonl,
+            db_path=db_path,
+        ),
+    )
+    assert proc.returncode == 0, (
+        f"Expected exit code 0, got {proc.returncode}\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+    entries = _read_jsonl(report_jsonl)
+    assert len(entries) == 2, f"Expected exactly 2 drift entries (missing + changed), got: {entries}"
+
+    by_id = {
+        str(entry.get("item_id") or entry.get("id")): entry
+        for entry in entries
+    }
+    assert set(by_id.keys()) == {"item-missing", "item-changed"}
+    assert "item-unchanged" not in by_id
+
+    with sqlite3.connect(db_path) as conn:
+        summary_rows = _assert_drift_summary_schema(conn)
+
+    assert len(summary_rows) >= 1, "Expected at least one row in drift_summary"
+    latest = summary_rows[-1]
+    assert latest["missing_count"] == 1
+    assert latest["changed_count"] == 1
+    assert isinstance(latest["missing_count"], int) and not isinstance(latest["missing_count"], bool)
+    assert isinstance(latest["changed_count"], int) and not isinstance(latest["changed_count"], bool)
+master_auto_track.py@pytest.mark.parametrize(
+    ("baseline_items", "current_items", "expected_missing", "expected_changed"),
+    [
+        ([], [], 0, 0),
+        (
+            [],
+            [{"id": "item-added", "name": "New Record", "sha256": "ddd444", "version": 1}],
+            0,
+            0,
+        ),
+        (
+            [{"id": "item-removed", "name": "Old Record", "sha256": "eee555", "version": 1}],
+            [],
+            1,
+            0,
+        ),
+    ],
+)
+def test_empty_baseline_and_current_snapshots(
+    tmp_path: Path,
+    baseline_items: list[dict[str, Any]],
+    current_items: list[dict[str, Any]],
+    expected_missing: int,
+    expected_changed: int,
+) -> None:
+    script_path = _resolve_script_path()
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=baseline_path,
+            current_path=current_path,
+            report_jsonl=report_jsonl,
+            db_path=db_path,
+        ),
+    )
+    assert proc.returncode == 0, (
+        f"Expected exit code 0 for empty snapshot case, got {proc.returncode}\n"
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+    entries = _read_jsonl(report_jsonl)
+    assert len(entries) == expected_missing + expected_changed, (
+        f"Expected {expected_missing + expected_changed} JSONL entries, got: {entries}"
+    )
+
+    with sqlite3.connect(db_path) as conn:
+        summary_rows = _assert_drift_summary_schema(conn)
+
+    assert len(summary_rows) == 1, f"Expected 1 drift_summary row, got: {summary_rows}"
+    row = summary_rows[-1]
+    assert row["missing_count"] == expected_missing
+    assert row["changed_count"] == expected_changed
+    assert row["total_items"] == len(baseline_items)
+
+
+def test_failed_run_does_not_write_partial_drift_summary_rows(tmp_path: Path) -> None:
+    script_path = _resolve_script_path()
+
+    baseline_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-missing", "name": "Removed Record", "sha256": "ccc333", "version": 1},
+    ]
+    current_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(baseline_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(current_items, indent=2), encoding="utf-8")
+
+    # Run 1: valid run establishes baseline drift_summary state
+    first_proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=baseline_path,
+            current_path=current_path,
+            report_jsonl=report_jsonl,
+            db_path=db_path,
+        ),
+    )
+    assert first_proc.returncode == 0
+
+    with sqlite3.connect(db_path) as conn:
+        rows_before_failure = _assert_drift_summary_schema(conn)
+    assert len(rows_before_failure) == 1
+
+    # Run 2: corrupt current snapshot mid-pipeline so execution must fail
+    current_path.write_text("{corrupt json payload", encoding="utf-8")
+    failed_proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=baseline_path,
+            current_path=current_path,
+            report_jsonl=report_jsonl,
+            db_path=db_path,
+        ),
+    )
+    assert failed_proc.returncode == 1
+
+    # Verify no partial or extra drift_summary rows were committed on failure
+    with sqlite3.connect(db_path) as conn:
+        rows_after_failure = _assert_drift_summary_schema(conn)
+
+    assert rows_after_failure == rows_before_failure, (
+        f"Failed run altered drift_summary rows.\nBefore: {rows_before_failure}\nAfter:  {rows_after_failure}"
+    )
+@pytest.mark.parametrize(
+    ("bad_file", "corrupt_content"),
+    [
+        ("baseline", "{not valid json:::"),
+        ("current", "[{\"id\": \"item-1\", \"broken\": ]"),
+    ],
+)
+def test_malformed_json_input_and_exact_exit_codes(
+    tmp_path: Path,
+    bad_file: str,
+    corrupt_content: str,
+) -> None:
+    script_path = _resolve_script_path()
+
+    valid_items = [
+        {"id": "item-unchanged", "name": "Unchanged Record", "sha256": "aaa111", "version": 1},
+        {"id": "item-changed", "name": "Mutable Record", "sha256": "bbb222", "version": 1},
+    ]
+
+    baseline_path = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    report_jsonl = tmp_path / "drift_report.jsonl"
+    db_path = tmp_path / "drift_track.sqlite"
+
+    baseline_path.write_text(json.dumps(valid_items, indent=2), encoding="utf-8")
+    current_path.write_text(json.dumps(valid_items, indent=2), encoding="utf-8")
+
+    if bad_file == "baseline":
+        baseline_path.write_text(corrupt_content, encoding="utf-8")
+    else:
+        current_path.write_text(corrupt_content, encoding="utf-8")
+
+    proc = _run_cli(
+        script_path,
+        _build_cli_args(
+            baseline_path=baseline_path,
+            current_path=current_path,
+            report_jsonl=report_jsonl,
+            db_path=db_path,
+        ),
+    )
+
+    # CLI usage/flag errors use exit code 2; malformed input/data errors should exit with 1 (never 0)
+    assert proc.returncode != 0, f"Expected non-zero exit code for malformed {bad_file} JSON"
+    assert proc.returncode != 2, (
+        f"Expected data/runtime exit code (e.g. 1) rather than argparse exit code 2 for malformed {bad_file} JSON;\n"
+        f"STDERR: {proc.stderr}"
+    )
+    assert proc.returncode == 1, (
+        f"Expected exact exit code 1 for malformed {bad_file} JSON, got {proc.returncode}\n"
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+    # If a JSONL report exists on a failed run, every non-empty line must still be valid JSON
+    if report_jsonl.exists():
+        for line in report_jsonl.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                json.loads(line)
+bash auto_decompress_unlink.sh /path/to/staging_dir 1
+#!/usr/bin/env bash
+set -euo pipefail
+
+TARGET_DIR="${1:-.}"
+DRY_RUN="${2:-1}" # Set to 0 to actually extract and unlink archives
+
+if [ ! -d "$TARGET_DIR" ]; then
+  echo "Error: Target directory does not exist: $TARGET_DIR" >&2
+  exit 1
+fi
+
+cd "$TARGET_DIR"
+
+shopt -s nullglob
+
+extract_and_unlink() {
+  local archive="$1"
+  local extracted=0
+
+  case "$archive" in
+    *.tar.gz|*.tgz)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] tar -xzf '$archive' && unlink '$archive'"
+        return 0
+      fi
+      tar -xzf "$archive" && extracted=1
+      ;;
+    *.tar.bz2|*.tbz2)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] tar -xjf '$archive' && unlink '$archive'"
+        return 0
+      fi
+      tar -xjf "$archive" && extracted=1
+      ;;
+    *.tar.xz|*.txz)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] tar -xJf '$archive' && unlink '$archive'"
+        return 0
+      fi
+      tar -xJf "$archive" && extracted=1
+      ;;
+    *.tar.zst)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] tar --zstd -xf '$archive' && unlink '$archive'"
+        return 0
+      fi
+      tar --zstd -xf "$archive" && extracted=1
+      ;;
+    *.tar)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] tar -xf '$archive' && unlink '$archive'"
+        return 0
+      fi
+      tar -xf "$archive" && extracted=1
+      ;;
+    *.zip)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] unzip -q '$archive' && unlink '$archive'"
+        return 0
+      fi
+      unzip -q "$archive" && extracted=1
+      ;;
+    *.gz)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] gunzip -f '$archive'"
+        return 0
+      fi
+      gunzip -f "$archive" && extracted=1
+      ;;
+    *.bz2)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] bunzip2 -f '$archive'"
+        return 0
+      fi
+      bunzip2 -f "$archive" && extracted=1
+      ;;
+    *.xz)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] unxz -f '$archive'"
+        return 0
+      fi
+      unxz -f "$archive" && extracted=1
+      ;;
+    *.zst)
+      if [ "$DRY_RUN" -eq 1 ]; then
+        echo "[DRY-RUN] unzstd -f --rm '$archive'"
+        return 0
+      fi
+      unzstd -f --rm "$archive" && extracted=1
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+
+  if [ "$extracted" -eq 1 ] && [ -e "$archive" ]; then
+    unlink "$archive"
+    echo "[OK] Extracted and unlinked: $archive"
+  fi
+}
+
+for f in *; do
+  [ -f "$f" ] || continue
+  extract_and_unlink "$f"
+done
+bash auto_decompress_unlink.sh /path/to/staging_dir 0
+auto_decompress_unlink.sh#!/usr/bin/env python3
+"""Verify SHA-256 checksums, extract archives safely, and unlink verified archives."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import hmac
+import json
+import os
+import re
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+ARCHIVE_SUFFIXES: tuple[str, ...] = (
+    ".tar.gz",
+    ".tgz",
+    ".tar.bz2",
+    ".tbz2",
+    ".tar.xz",
+    ".txz",
+    ".tar",
+    ".zip",
+)
+
+HEX_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+def is_archive(path: Path) -> bool:
+    name_lower = path.name.lower()
+    return path.is_file() and any(name_lower.endswith(ext) for ext in ARCHIVE_SUFFIXES)
+
+
+def compute_sha256(file_path: Path, chunk_size: int = 1024 * 1024) -> str:
+    digest = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        while True:
+            chunk = fh.read(chunk_size)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest().lower()
+
+
+def load_checksums(checksum_file: Path) -> dict[str, str]:
+    """Parse sha256sum/manifest text or a JSON mapping of filename -> sha256."""
+    raw = checksum_file.read_text(encoding="utf-8").strip()
+    if not raw:
+        raise ValueError(f"Checksum file is empty: {checksum_file}")
+
+    if raw.startswith("{"):
+        data = json.loads(raw)
+        if not isinstance(data, dict):
+            raise ValueError("JSON checksum file must be an object mapping filename to sha256.")
+        parsed: dict[str, str] = {}
+        for k, v in data.items():
+            digest = str(v).strip().lower()
+            if not HEX_SHA256_RE.match(digest):
+                raise ValueError(f"Invalid SHA-256 digest for {k!r}")
+            parsed[Path(str(k)).name] = digest
+        return parsed
+
+    checksums: dict[str, str] = {}
+    for line_no, line in enumerate(raw.splitlines(), start=1):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        # Matches standard `sha256sum` lines: `<64-hex>  <path>` or `<64-hex> *<path>`
+        match = re.match(r"^([0-9a-fA-F]{64})\s+[* ]?(.+)$", stripped)
+        if not match:
+            continue
+        digest = match.group(1).lower()
+        target_name = Path(match.group(2).strip()).name
+        if target_name in checksums and not hmac.compare_digest(checksums[target_name], digest):
+            raise ValueError(f"Conflicting SHA-256 entries for {target_name} on line {line_no}")
+        checksums[target_name] = digest
+
+    if not checksums:
+        raise ValueError(f"No valid SHA-256 entries found in {checksum_file}")
+    return checksums
+
+
+def _is_within_directory(base_dir: Path, target_path: Path) -> bool:
+    base_resolved = base_dir.resolve()
+    target_resolved = target_path.resolve()
+    try:
+        target_resolved.relative_to(base_resolved)
+        return True
+    except ValueError:
+        return False
+
+
+def safe_extract_zip(archive_path: Path, dest_dir: Path) -> None:
+    dest_resolved = dest_dir.resolve()
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for member in zf.infolist():
+            member_path = Path(member.filename)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise ValueError(f"Unsafe path in zip archive {archive_path.name}: {member.filename!r}")
+
+            out_path = (dest_resolved / member_path).resolve()
+            if not _is_within_directory(dest_resolved, out_path):
+                raise ValueError(f"Zip slip blocked for {member.filename!r} in {archive_path.name}")
+
+            # Reject symlinks stored in zip entries (Unix mode S_IFLNK = 0o120000)
+            unix_mode = (member.external_attr >> 16) & 0o170000
+            if unix_mode == 0o120000:
+                raise ValueError(f"Symlink entry blocked in zip archive {archive_path.name}: {member.filename!r}")
+
+            if member.is_dir():
+                out_path.mkdir(parents=True, exist_ok=True)
+            else:
+                out_path.parent.mkdir(parents=True, exist_ok=True)
+                with zf.open(member, "r") as src, out_path.open("wb") as dst:
+                    while True:
+                        buf = src.read(1024 * 1024)
+                        if not buf:
+                            break
+                        dst.write(buf)
+
+
+def safe_extract_tar(archive_path: Path, dest_dir: Path) -> None:
+    dest_resolved = dest_dir.resolve()
+    with tarfile.open(archive_path, "r:*") as tf:
+        for member in tf.getmembers():
+            member_path = Path(member.name)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise ValueError(f"Unsafe path in tar archive {archive_path.name}: {member.name!r}")
+
+            out_path = (dest_resolved / member_path).resolve()
+            if not _is_within_directory(dest_resolved, out_path):
+                raise ValueError(f"Path traversal blocked for {member.name!r} in {archive_path.name}")
+
+            if member.issym() or member.islnk():
+                link_target = Path(member.linkname)
+                if link_target.is_absolute() or ".." in link_target.parts:
+                    raise ValueError(
+                        f"Unsafe link target {member.linkname!r} in tar archive {archive_path.name}"
+                    )
+                resolved_link = (out_path.parent / link_target).resolve()
+                if not _is_within_directory(dest_resolved, resolved_link):
+                    raise ValueError(
+                        f"Link escape blocked ({member.name!r} -> {member.linkname!r}) in {archive_path.name}"
+                    )
+
+            if member.isdev() or member.ischr() or member.isblk() or member.isfifo():
+                raise ValueError(f"Special device/FIFO entry blocked in {archive_path.name}: {member.name!r}")
+
+        if hasattr(tarfile, "data_filter"):
+            tf.extractall(path=dest_resolved, filter="data")
+        else:
+            tf.extractall(path=dest_resolved)
+
+
+def extract_archive(archive_path: Path, dest_dir: Path) -> None:
+    if archive_path.name.lower().endswith(".zip"):
+        safe_extract_zip(archive_path, dest_dir)
+    else:
+        safe_extract_tar(archive_path, dest_dir)
+
+
+def process_archives(
+    source_dir: Path,
+    dest_dir: Path,
+    checksums: dict[str, str],
+    dry_run: bool = False,
+) -> tuple[int, int]:
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    archives = sorted(p for p in source_dir.iterdir() if is_archive(p))
+
+    verified_and_extracted = 0
+    failures = 0
+
+    for archive in archives:
+        expected_hash = checksums.get(archive.name)
+        if not expected_hash:
+            print(f"[SKIP/UNVERIFIED] No SHA-256 entry found for {archive.name}; keeping archive.", file=sys.stderr)
+            failures += 1
+            continue
+
+        actual_hash = compute_sha256(archive)
+        if not hmac.compare_digest(actual_hash, expected_hash):
+            print(
+                f"[FAIL/CHECKSUM] SHA-256 mismatch for {archive.name}: "
+                f"expected={expected_hash} actual={actual_hash}; NOT extracting or unlinking.",
+                file=sys.stderr,
+            )
+            failures += 1
+            continue
+
+        print(f"[VERIFIED] {archive.name} ({actual_hash[:12]}...)")
+
+        if dry_run:
+            print(f"[DRY-RUN] Would extract {archive.name} -> {dest_dir} and unlink {archive}")
+            verified_and_extracted += 1
+            continue
+
+        try:
+            extract_archive(archive, dest_dir)
+        except Exception as exc:
+            print(f"[FAIL/EXTRACT] Extraction failed for {archive.name}: {exc}; NOT unlinking.", file=sys.stderr)
+            failures += 1
+            continue
+
+        os.unlink(archive)
+        print(f"[UNLINKED] Removed verified archive {archive}")
+        verified_and_extracted += 1
+
+    return verified_and_extracted, failures
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Verify SHA-256 checksums, extract archives safely, and unlink verified archives."
+    )
+    parser.add_argument("--source-dir", type=Path, required=True, help="Directory containing candidate archives.")
+    parser.add_argument("--dest-dir", type=Path, required=True, help="Target extraction directory.")
+    parser.add_argument(
+        "--checksums",
+        type=Path,
+        required=True,
+        help="Path to SHA-256 checksums/manifest file or JSON map.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Verify checksums and print actions without extracting or unlinking archives.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if not args.source_dir.is_dir():
+        print(f"Error: source directory does not exist: {args.source_dir}", file=sys.stderr)
+        return 1
+    if not args.checksums.is_file():
+        print(f"Error: checksums file does not exist: {args.checksums}", file=sys.stderr)
+        return 1
+
+    try:
+        checksums = load_checksums(args.checksums)
+    except Exception as exc:
+        print(f"Error loading checksums: {exc}", file=sys.stderr)
+        return 1
+
+    ok_count, fail_count = process_archives(
+        source_dir=args.source_dir,
+        dest_dir=args.dest_dir,
+        checksums=checksums,
+        dry_run=args.dry_run,
+    )
+    print(f"Summary: processed={ok_count}, failed_or_skipped={fail_count}")
+    return 0 if fail_count == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+# Dry run first (verifies SHA-256 without extracting or unlinking)
+python3 verified_extract_unlink.py \
+  --source-dir /path/to/incoming \
+  --dest-dir /path/to/extracted \
+  --checksums /path/to/incoming/sha256sums.txt \
+  --dry-run
+
+# Live run (extracts safely and unlinks only verified archives)
+python3 verified_extract_unlink.py \
+  --source-dir /path/to/incoming \
+  --dest-dir /path/to/extracted \
+  --checksums /path/to/incoming/sha256sums.txt
+https://youtu.be/P5KQ7U6M2Ko?is=Mv0zVamaP__8NA0Xhttps://youtu.be/P5KQ7U6M2Ko?is=JUyXMWmCkQ_r_auB0spec.loader2importlib.utilimportlib.utilfrom __future__ import annotations
+
+import importlib.util
+import json
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+
+def _load_tracker_module(script_path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location("master_auto_track", script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _locate_script(tmp_path: Path, repo_root: Path) -> Path:
+    for candidate in (
+        repo_root / "master_auto_track.py",
+        repo_root / "scripts" / "master_auto_track.py",
+        tmp_path / "master_auto_track.py",
+    ):
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError("Could not locate master_auto_track.py")
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    assert path.is_file(), f"Expected JSONL file at {path}"
+    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [json.loads(line) for line in lines]
+
+
+def _read_drift_summary(db_path: Path) -> dict[str, int]:
+    assert db_path.is_file(), f"Expected SQLite database at {db_path}"
+    with sqlite3.connect(db_path) as conn:
+        rows = conn.execute("SELECT status, event_count FROM drift_summary").fetchall()
+    return {status: int(count) for status, count in rows}
+
+
+def test_missing_and_changed_items_logged_to_drift_report_and_sqlite_summary(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = _locate_script(tmp_path, repo_root)
+    tracker = _load_tracker_module(script_path)
+
+    scan_root = tmp_path / "workspace"
+    out_dir = tmp_path / "out"
+    scan_root.mkdir(parents=True)
+
+    unchanged_file = scan_root / "unchanged.txt"
+    changed_file = scan_root / "changed.txt"
+    missing_file = scan_root / "missing.txt"
+
+    unchanged_file.write_text("steady baseline content\n", encoding="utf-8")
+    changed_file.write_text("modified content\n", encoding="utf-8")
+
+    # Compute baseline digests (original content for changed.txt and missing.txt)
+    orig_changed_path = tmp_path / "orig_changed.txt"
+    orig_missing_path = tmp_path / "orig_missing.txt"
+    orig_changed_path.write_text("original content\n", encoding="utf-8")
+    orig_missing_path.write_text("will be removed\n", encoding="utf-8")
+
+    unchanged_hash = tracker.sha256_file(unchanged_file)
+    changed_expected_hash = tracker.sha256_file(orig_changed_path)
+    missing_expected_hash = tracker.sha256_file(orig_missing_path)
+    changed_actual_hash = tracker.sha256_file(changed_file)
+
+    baseline_manifest = tmp_path / "baseline.sha256"
+    baseline_manifest.write_text(
+        "\n".join(
+            [
+                f"{unchanged_hash}  unchanged.txt",
+                f"{changed_expected_hash}  changed.txt",
+                f"{missing_expected_hash}  missing.txt",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--root",
+            str(scan_root),
+            "--out-dir",
+            str(out_dir),
+            "--baseline",
+            str(baseline_manifest),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"CLI failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+    # 1. Verify drift_report.jsonl
+    drift_events = _read_jsonl(out_dir / "drift_report.jsonl")
+    assert len(drift_events) == 2
+
+    by_status = {ev["status"]: ev for ev in drift_events}
+    assert set(by_status.keys()) == {"missing", "changed"}
+
+    missing_ev = by_status["missing"]
+    assert missing_ev["source_ref"] == "missing.txt"
+    assert missing_ev["expected_sha256"] == missing_expected_hash
+    assert missing_ev["actual_sha256"] == ""
+
+    changed_ev = by_status["changed"]
+    assert changed_ev["source_ref"] == "changed.txt"
+    assert changed_ev["observed_path"] == str(changed_file)
+    assert changed_ev["expected_sha256"] == changed_expected_hash
+    assert changed_ev["actual_sha256"] == changed_actual_hash
+
+    # 2. Verify SQLite drift_summary view
+    summary = _read_drift_summary(out_dir / "master_tracker.db")
+    assert summary == {"changed": 1, "missing": 1}
+
+
+def test_missing_baseline_file_exits_nonzero(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = _locate_script(tmp_path, repo_root)
+
+    scan_root = tmp_path / "workspace"
+    out_dir = tmp_path / "out"
+    scan_root.mkdir(parents=True)
+    (scan_root / "sample.txt").write_text("hello\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--root",
+            str(scan_root),
+            "--out-dir",
+            str(out_dir),
+            "--baseline",
+            str(tmp_path / "nonexistent.sha256"),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+import tarfile
+import zipfile
+
+
+def test_csv_baseline_missing_and_changed_items(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = _locate_script(tmp_path, repo_root)
+    tracker = _load_tracker_module(script_path)
+
+    scan_root = tmp_path / "workspace"
+    out_dir = tmp_path / "out_csv"
+    scan_root.mkdir(parents=True)
+
+    unchanged_file = scan_root / "config.json"
+    changed_file = scan_root / "policy.yaml"
+    unchanged_file.write_text('{"mode": "strict"}\n', encoding="utf-8")
+    changed_file.write_text("version: 2\n", encoding="utf-8")
+
+    orig_changed = tmp_path / "orig_policy.yaml"
+    orig_missing = tmp_path / "orig_deleted.conf"
+    orig_changed.write_text("version: 1\n", encoding="utf-8")
+    orig_missing.write_text("legacy=true\n", encoding="utf-8")
+
+    unchanged_sha = tracker.sha256_file(unchanged_file)
+    changed_expected_sha = tracker.sha256_file(orig_changed)
+    changed_actual_sha = tracker.sha256_file(changed_file)
+    missing_expected_sha = tracker.sha256_file(orig_missing)
+
+    baseline_csv = tmp_path / "baseline.csv"
+    baseline_csv.write_text(
+        "path,sha256\n"
+        f"config.json,{unchanged_sha}\n"
+        f"policy.yaml,{changed_expected_sha}\n"
+        f"deleted.conf,{missing_expected_sha}\n",
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--root",
+            str(scan_root),
+            "--out-dir",
+            str(out_dir),
+            "--baseline",
+            str(baseline_csv),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"CLI failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+    drift_events = _read_jsonl(out_dir / "drift_report.jsonl")
+    by_status = {ev["status"]: ev for ev in drift_events}
+    assert set(by_status.keys()) == {"missing", "changed"}
+
+    assert by_status["missing"]["source_ref"] == "deleted.conf"
+    assert by_status["missing"]["expected_sha256"] == missing_expected_sha
+    assert by_status["missing"]["actual_sha256"] == ""
+
+    assert by_status["changed"]["source_ref"] == "policy.yaml"
+    assert by_status["changed"]["observed_path"] == str(changed_file)
+    assert by_status["changed"]["expected_sha256"] == changed_expected_sha
+    assert by_status["changed"]["actual_sha256"] == changed_actual_sha
+
+    summary = _read_drift_summary(out_dir / "master_tracker.db")
+    assert summary == {"changed": 1, "missing": 1}
+
+
+def test_archive_inspection_drift(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = _locate_script(tmp_path, repo_root)
+    tracker = _load_tracker_module(script_path)
+
+    scan_root = tmp_path / "workspace"
+    out_dir = tmp_path / "out_archive"
+    scan_root.mkdir(parents=True)
+
+    # Create a baseline .zip archive and a baseline .tar.gz archive
+    base_zip = tmp_path / "base_bundle.zip"
+    with zipfile.ZipFile(base_zip, "w") as zf:
+        zf.writestr("payload.txt", "baseline payload v1\n")
+
+    base_tgz = tmp_path / "base_snapshot.tar.gz"
+    tar_member_src = tmp_path / "manifest.txt"
+    tar_member_src.write_text("v1\n", encoding="utf-8")
+    with tarfile.open(base_tgz, "w:gz") as tf:
+        tf.add(tar_member_src, arcname="manifest.txt")
+
+    base_zip_sha = tracker.sha256_file(base_zip)
+    base_tgz_sha = tracker.sha256_file(base_tgz)
+
+    # Place a modified zip in workspace (member altered -> archive SHA-256 changes)
+    # and omit base_snapshot.tar.gz so it is reported as missing
+    current_zip = scan_root / "base_bundle.zip"
+    with zipfile.ZipFile(current_zip, "w") as zf:
+        zf.writestr("payload.txt", "tampered payload v2\n")
+
+    current_zip_sha = tracker.sha256_file(current_zip)
+    assert current_zip_sha != base_zip_sha
+
+    baseline_manifest = tmp_path / "archives.sha256"
+    baseline_manifest.write_text(
+        f"{base_zip_sha}  base_bundle.zip\n"
+        f"{base_tgz_sha}  base_snapshot.tar.gz\n",
+        encoding="utf-8",
+    )
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--root",
+            str(scan_root),
+            "--out-dir",
+            str(out_dir),
+            "--baseline",
+            str(baseline_manifest),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"CLI failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+    # Verify master_records.jsonl classified current_zip as kind="archive" with archive_entries
+    master_records = _read_jsonl(out_dir / "master_records.jsonl")
+    archive_recs = [r for r in master_records if r["path"] == str(current_zip)]
+    assert len(archive_recs) == 1
+    assert archive_recs[0]["kind"] == "archive"
+    assert archive_recs[0]["archive_count"] == 1
+    meta = json.loads(archive_recs[0]["meta_json"])
+    assert meta["archive_entries"][0]["member"] == "payload.txt"
+
+    # Verify drift_report.jsonl and drift_summary capture both changed zip and missing tar.gz
+    drift_events = _read_jsonl(out_dir / "drift_report.jsonl")
+    by_status = {ev["status"]: ev for ev in drift_events}
+    assert set(by_status.keys()) == {"changed", "missing"}
+
+    assert by_status["changed"]["observed_path"] == str(current_zip)
+    assert by_status["changed"]["expected_sha256"] == base_zip_sha
+    assert by_status["changed"]["actual_sha256"] == current_zip_sha
+
+    assert by_status["missing"]["source_ref"] == "base_snapshot.tar.gz"
+    assert by_status["missing"]["expected_sha256"] == base_tgz_sha
+    assert by_status["missing"]["actual_sha256"] == ""
+
+    summary = _read_drift_summary(out_dir / "master_tracker.db")
+    assert summary == {"changed": 1, "missing": 1}
+proc.returncodepath.isimport re
+
+
+def _parse_sha256_manifest(manifest_path: Path) -> dict[str, str]:
+    assert manifest_path.is_file(), f"Expected manifest at {manifest_path}"
+    entries: dict[str, str] = {}
+    pattern = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+    for raw_line in manifest_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        match = pattern.match(line)
+        assert match is not None, f"Malformed manifest line: {raw_line!r}"
+        digest, filename = match.group(1).lower(), Path(match.group(2).strip()).name
+        entries[filename] = digest
+    return entries
+
+
+def test_master_manifest_sha256_integrity_and_tamper_detection(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    script_path = _locate_script(tmp_path, repo_root)
+    tracker = _load_tracker_module(script_path)
+
+    scan_root = tmp_path / "workspace"
+    out_dir = tmp_path / "out_manifest"
+    scan_root.mkdir(parents=True)
+
+    target_file = scan_root / "tracked.txt"
+    target_file.write_text("initial baseline\n", encoding="utf-8")
+
+    orig_file = tmp_path / "orig_tracked.txt"
+    orig_file.write_text("expected baseline\n", encoding="utf-8")
+    baseline_manifest = tmp_path / "baseline.sha256"
+    baseline_manifest.write_text(f"{tracker.sha256_file(orig_file)}  tracked.txt\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script_path),
+            "--root",
+            str(scan_root),
+            "--out-dir",
+            str(out_dir),
+            "--baseline",
+            str(baseline_manifest),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"CLI failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+    expected_artifacts = ("master_records.jsonl", "drift_report.jsonl", "master_tracker.db")
+    recorded_hashes = _parse_sha256_manifest(out_dir / "MASTER_MANIFEST.sha256")
+    assert set(recorded_hashes.keys()) == set(expected_artifacts)
+
+    for name in expected_artifacts:
+        artifact_path = out_dir / name
+        assert artifact_path.is_file(), f"Missing artifact {artifact_path}"
+        actual_hash = tracker.sha256_file(artifact_path)
+        assert recorded_hashes[name] == actual_hash, f"Checksum mismatch for {name}"
+
+    # Tamper with drift_report.jsonl after execution and confirm manifest no longer matches
+    drift_path = out_dir / "drift_report.jsonl"
+    with drift_path.open("a", encoding="utf-8") as fh:
+        fh.write('{"tampered": true}\n')
+
+    tampered_hash = tracker.sha256_file(drift_path)
+    assert tampered_hash != recorded_hashes["drift_report.jsonl"]
+pytest -v tests/test_master_auto_track.py
+drift_report.jsonltrack.py4#!/usr/bin/env python3
+"""Automatically expand Master Keys, Badges, Permissions, and License artifacts."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DEFAULT_ROLES_BADGES: list[dict[str, Any]] = [
+    {
+        "badge_id": "BADGE-SUPER-MASTER",
+        "role": "super_master",
+        "label": "Super Master Authority",
+        "authority_basis": "Sole Managing Principal / Authorized Owner",
+        "permissions": [
+            "repo:read",
+            "repo:write",
+            "repo:admin",
+            "branch-protection:enforce",
+            "release:sign-and-publish",
+            "keys:rotate-and-revoke",
+            "license:grant-and-audit",
+        ],
+        "requires_signed_commits": True,
+        "mfa_required": True,
+    },
+    {
+        "badge_id": "BADGE-MAINTAINER-AUDIT",
+        "role": "maintainer_auditor",
+        "label": "Verified Maintainer & Auditor",
+        "authority_basis": "Delegated Repository Maintainer",
+        "permissions": [
+            "repo:read",
+            "repo:write",
+            "ci:trigger",
+            "manifest:verify",
+        ],
+        "requires_signed_commits": True,
+        "mfa_required": True,
+    },
+    {
+        "badge_id": "BADGE-READONLY-VERIFIER",
+        "role": "readonly_verifier",
+        "label": "Read-Only Integrity Verifier",
+        "authority_basis": "Automated Checksum & Compliance Reader",
+        "permissions": [
+            "repo:read",
+            "manifest:verify",
+            "report:read",
+        ],
+        "requires_signed_commits": False,
+        "mfa_required": False,
+    },
+]
+
+LICENSE_TEMPLATES: dict[str, dict[str, str]] = {
+    "MIT": {
+        "spdx_id": "MIT",
+        "summary": "Permissive open-source license allowing reuse, modification, and distribution with attribution and warranty disclaimer.",
+    },
+    "Apache-2.0": {
+        "spdx_id": "Apache-2.0",
+        "summary": "Permissive open-source license with explicit patent grant, modification notice requirement, and liability disclaimer.",
+    },
+    "Proprietary-Commercial": {
+        "spdx_id": "LicenseRef-Proprietary-Commercial",
+        "summary": "All rights reserved to owner/entity; no license granted except by explicit written agreement.",
+    },
+}
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def build_key_hierarchy(
+    owner: str,
+    entity: str,
+    primary_account: str,
+    mirror_account: str,
+    key_fingerprint: str,
+    effective_date: str,
+) -> dict[str, Any]:
+    return {
+        "schema_version": "1.0.0",
+        "generated_at_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "effective_date": effective_date,
+        "principal": owner,
+        "entity": entity,
+        "accounts": {
+            "primary": primary_account,
+            "mirror": mirror_account,
+        },
+        "key_hierarchy": {
+            "master_authority": {
+                "tier": 0,
+                "key_id": "MASTER-ROOT-01",
+                "public_fingerprint": key_fingerprint,
+                "custody_mode": "offline_airgapped_or_hardware_token",
+                "forbid_parent_with_child_reuse": True,
+                "rotation_policy": "annual_or_on_compromise",
+            },
+            "signing_subkey": {
+                "tier": 1,
+                "parent_key_id": "MASTER-ROOT-01",
+                "key_id": "SIGN-COMMIT-RELEASE-01",
+                "purpose": "git_commit_and_tag_signing",
+                "revocation_order": ["SIGN-COMMIT-RELEASE-01", "MASTER-ROOT-01"],
+            },
+            "artifact_attestation_key": {
+                "tier": 2,
+                "parent_key_id": "SIGN-COMMIT-RELEASE-01",
+                "key_id": "ATTEST-MANIFEST-SHA256-01",
+                "purpose": "checksum_manifest_and_release_bundle_attestation",
+            },
+        },
+        "zero_trust_controls": {
+            "default_effect": "deny",
+            "require_signed_commits": True,
+            "require_linear_history": True,
+            "forbid_force_push_protected_branches": True,
+        },
+    }
+
+
+def render_license_text(license_type: str, year: int, holder: str) -> str:
+    if license_type == "MIT":
+        return (
+            f"MIT License\n\n"
+            f"Copyright (c) {year} {holder}\n\n"
+            "Permission is hereby granted, free of charge, to any person obtaining a copy\n"
+            "of this software and associated documentation files (the \"Software\"), to deal\n"
+            "in the Software without restriction, including without limitation the rights\n"
+            "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell\n"
+            "copies of the Software, and to permit persons to whom the Software is\n"
+            "furnished to do so, subject to the following conditions:\n\n"
+            "The above copyright notice and this permission notice shall be included in all\n"
+            "copies or substantial portions of the Software.\n\n"
+            "THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\n"
+            "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\n"
+            "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\n"
+            "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\n"
+            "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\n"
+            "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\n"
+            "SOFTWARE.\n"
+        )
+    if license_type == "Apache-2.0":
+        return (
+            f"Apache License, Version 2.0\n"
+            f"Copyright {year} {holder}\n\n"
+            "Licensed under the Apache License, Version 2.0 (the \"License\");\n"
+            "you may not use this file except in compliance with the License.\n"
+            "You may obtain a copy of the License at\n\n"
+            "    http://www.apache.org/licenses/LICENSE-2.0\n\n"
+            "Unless required by applicable law or agreed to in writing, software\n"
+            "distributed under the License is distributed on an \"AS IS\" BASIS,\n"
+            "WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, EXPRESS OR IMPLIED.\n"
+            "See the License for the specific language governing permissions and\n"
+            "limitations under the License.\n"
+        )
+    return (
+        f"PROPRIETARY AND CONFIDENTIAL\n"
+        f"Copyright (c) {year} {holder}. All Rights Reserved.\n\n"
+        "No license is granted under this file except as expressly set forth in a\n"
+        "signed written agreement executed by the rights holder.\n"
+    )
+
+
+def render_badges_markdown(badges: list[dict[str, Any]], license_type: str) -> str:
+    lines = [
+        "# Governance Badges & Permissions Matrix",
+        "",
+        f"- **Active License Profile:** `{license_type}`",
+        "- **Default Policy Effect:** `DENY` unless explicitly granted",
+        "",
+        "| Badge ID | Role | Label | Signed Commits | MFA | Permissions |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for b in badges:
+        perms = ", ".join(f"`{p}`" for p in b["permissions"])
+        lines.append(
+            f"| `{b['badge_id']}` | `{b['role']}` | {b['label']} | "
+            f"{'Yes' if b['requires_signed_commits'] else 'No'} | "
+            f"{'Yes' if b['mfa_required'] else 'No'} | {perms} |"
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
+def expand_all(
+    out_dir: Path,
+    owner: str,
+    entity: str,
+    primary_account: str,
+    mirror_account: str,
+    key_fingerprint: str,
+    license_type: str,
+    effective_date: str,
+) -> list[Path]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    year = int(effective_date[:4]) if len(effective_date) >= 4 and effective_date[:4].isdigit() else datetime.now(timezone.utc).year
+    holder = f"{owner} / {entity}".strip(" /")
+
+    keys_path = out_dir / "master_keys_registry.json"
+    badges_json_path = out_dir / "badges_permissions.json"
+    badges_md_path = out_dir / "BADGES_AND_PERMISSIONS.md"
+    license_path = out_dir / "LICENSE"
+    license_meta_path = out_dir / "license_metadata.json"
+    manifest_path = out_dir / "MANIFEST.sha256"
+
+    keys_payload = build_key_hierarchy(
+        owner=owner,
+        entity=entity,
+        primary_account=primary_account,
+        mirror_account=mirror_account,
+        key_fingerprint=key_fingerprint,
+        effective_date=effective_date,
+    )
+    keys_path.write_text(json.dumps(keys_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    badges_payload = {
+        "schema_version": "1.0.0",
+        "default_effect": "deny",
+        "badges": DEFAULT_ROLES_BADGES,
+    }
+    badges_json_path.write_text(json.dumps(badges_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    badges_md_path.write_text(render_badges_markdown(DEFAULT_ROLES_BADGES, license_type), encoding="utf-8")
+
+    license_path.write_text(render_license_text(license_type, year, holder), encoding="utf-8")
+    tmpl = LICENSE_TEMPLATES[license_type]
+    license_meta = {
+        "license_type": license_type,
+        "spdx_id": tmpl["spdx_id"],
+        "copyright_year": year,
+        "rights_holder": holder,
+        "summary": tmpl["summary"],
+        "license_file_sha256": sha256_file(license_path),
+    }
+    license_meta_path.write_text(json.dumps(license_meta, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    generated_files = [keys_path, badges_json_path, badges_md_path, license_path, license_meta_path]
+    manifest_lines = [f"{sha256_file(p)}  {p.name}" for p in generated_files]
+    manifest_path.write_text("\n".join(manifest_lines) + "\n", encoding="utf-8")
+
+    return [*generated_files, manifest_path]
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Expand Master Keys, Badges, Permissions, and License files.")
+    parser.add_argument("--out-dir", type=Path, default=Path("governance_expanded"), help="Output directory")
+    parser.add_argument("--owner", default="Robert Edward Evans", help="Principal owner name")
+    parser.add_argument("--entity", default="WK Precision Enterprise LLC", help="Associated entity name")
+    parser.add_argument("--primary-account", default="re1Lucky365", help="Primary GitHub account")
+    parser.add_argument("--mirror-account", default="adpsnake7-beep", help="Mirror GitHub account")
+    parser.add_argument(
+        "--key-fingerprint",
+        default="SHA256:UNSET-PUBLIC-FINGERPRINT-PLACEHOLDER",
+        help="Public key fingerprint identifier (non-secret)",
+    )
+    parser.add_argument(
+        "--license",
+        choices=sorted(LICENSE_TEMPLATES.keys()),
+        default="MIT",
+        help="License profile to generate",
+    )
+    parser.add_argument("--effective-date", default="2026-12-13", help="Effective date (YYYY-MM-DD)")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    written = expand_all(
+        out_dir=args.out_dir,
+        owner=args.owner,
+        entity=args.entity,
+        primary_account=args.primary_account,
+        mirror_account=args.mirror_account,
+        key_fingerprint=args.key_fingerprint,
+        license_type=args.license,
+        effective_date=args.effective_date,
+    )
+    for item in written:
+        print(f"Wrote {item}")
+
+
+if __name__ == "__main__":
+    main()
+python3 master_access_license_expand.py \
+  --out-dir ./governance_expanded \
+  --license MIT \
+  --effective-date 2026-12-13
+
+sha256sum -c ./governance_expanded/MANIFEST.sha256
+head.returncodebranch.returncodeartifact.nameartifact.name1artifact.nameartifact.namehead.returncodebranch.returncodeartifact.nameartifact.name1artifact.nameartifact.namepython3 master_access_license_expand.py \
+  --out-dir ./governance_expanded \
+  --license MIT \
+  --effective-date 2026-12-13
+
+sha256sum -c ./governance_expanded/MANIFEST.sha256
+args.baseline1status.returncodefsck.returncodebranch.returncode#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, SHA-256 hashes, and baseline drift."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MANIFEST_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def load_baseline_entries(baseline_path: Path, root: Path) -> list[dict]:
+    """Load expected items from a SHA-256 manifest or CSV file."""
+    if not baseline_path.is_file():
+        raise FileNotFoundError(f"Baseline file does not exist: {baseline_path}")
+
+    entries: list[dict] = []
+    if baseline_path.suffix.lower() == ".csv":
+        with baseline_path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            for idx, row in enumerate(reader, start=1):
+                clean_row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+                digest = (
+                    clean_row.get("sha256")
+                    or clean_row.get("sha256_digest")
+                    or clean_row.get("expected_sha256")
+                    or ""
+                ).lower()
+                raw_path = (
+                    clean_row.get("path")
+                    or clean_row.get("file_path")
+                    or clean_row.get("identifier")
+                    or clean_row.get("rule_id")
+                    or f"csv_row_{idx}"
+                )
+                resolved_path = str((root / raw_path).resolve()) if not Path(raw_path).is_absolute() else str(Path(raw_path).resolve())
+                entries.append({
+                    "source_ref": raw_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest if SHA256_RE.match(digest) else "",
+                })
+    else:
+        for line_no, raw_line in enumerate(baseline_path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = MANIFEST_LINE_RE.match(line)
+            if match:
+                digest, rel_path = match.group(1).lower(), match.group(2).strip()
+                resolved_path = str((root / rel_path).resolve()) if not Path(rel_path).is_absolute() else str(Path(rel_path).resolve())
+                entries.append({
+                    "source_ref": rel_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest,
+                })
+            else:
+                entries.append({
+                    "source_ref": f"manifest_line_{line_no}",
+                    "resolved_path": "",
+                    "expected_sha256": "",
+                    "parse_error": f"Unrecognized manifest line: {line}",
+                })
+    return entries
+
+
+def compare_against_baseline(records: list[dict], baseline_entries: list[dict], root: Path) -> list[dict]:
+    """Return drift records for missing or digest-changed items."""
+    by_resolved_path: dict[str, dict] = {}
+    by_basename: dict[str, list[dict]] = {}
+    all_observed_digests: set[str] = set()
+
+    for rec in records:
+        if rec.get("kind") not in ("file", "archive"):
+            continue
+        p = Path(rec["path"])
+        resolved = str(p.resolve())
+        by_resolved_path[resolved] = rec
+        by_basename.setdefault(p.name, []).append(rec)
+        if rec.get("sha256"):
+            all_observed_digests.add(rec["sha256"].lower())
+
+    drift_events: list[dict] = []
+    seen_events: set[tuple[str, str, str]] = set()
+
+    for item in baseline_entries:
+        source_ref = item["source_ref"]
+        expected_sha = item.get("expected_sha256", "")
+        resolved_path = item.get("resolved_path", "")
+
+        matched_rec = by_resolved_path.get(resolved_path) if resolved_path else None
+        if matched_rec is None and source_ref:
+            candidates = by_basename.get(Path(source_ref).name, [])
+            if len(candidates) == 1:
+                matched_rec = candidates[0]
+
+        if matched_rec is None:
+            # If expected_sha exists anywhere in indexed files, treat as moved/present; otherwise missing
+            if expected_sha and expected_sha in all_observed_digests:
+                continue
+            event_key = ("missing", source_ref, expected_sha)
+            if event_key not in seen_events:
+                seen_events.add(event_key)
+                drift_events.append({
+                    "event_id": sha256_bytes(f"missing:{source_ref}:{expected_sha}".encode()),
+                    "status": "missing",
+                    "source_ref": source_ref,
+                    "observed_path": matched_rec["path"] if matched_rec else "",
+                    "expected_sha256": expected_sha,
+                    "actual_sha256": "",
+                    "detail": item.get("parse_error", "Target item not found in indexed files"),
+                })
+        else:
+            actual_sha = (matched_rec.get("sha256") or "").lower()
+            if expected_sha and actual_sha != expected_sha:
+                event_key = ("changed", matched_rec["path"], f"{expected_sha}->{actual_sha}")
+                if event_key not in seen_events:
+                    seen_events.add(event_key)
+                    drift_events.append({
+                        "event_id": sha256_bytes(f"changed:{matched_rec['path']}:{expected_sha}:{actual_sha}".encode()),
+                        "status": "changed",
+                        "source_ref": source_ref,
+                        "observed_path": matched_rec["path"],
+                        "expected_sha256": expected_sha,
+                        "actual_sha256": actual_sha,
+                        "detail": "SHA-256 digest differs from baseline",
+                    })
+
+    return drift_events
+
+
+def write_master_outputs(records: list[dict], out_dir: Path, drift_events: list[dict] | None = None) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    drift_jsonl_path = out_dir / "drift_report.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    events = drift_events or []
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    with drift_jsonl_path.open("w", encoding="utf-8") as df:
+        for ev in events:
+            df.write(json.dumps(ev, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS drift_events (
+                event_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                source_ref TEXT NOT NULL,
+                observed_path TEXT NOT NULL,
+                expected_sha256 TEXT NOT NULL,
+                actual_sha256 TEXT NOT NULL,
+                detail TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS drift_summary AS
+            SELECT
+                status,
+                COUNT(*) AS event_count
+            FROM drift_events
+            GROUP BY status
+            ORDER BY status
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        for ev in events:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO drift_events (
+                    event_id, status, source_ref, observed_path,
+                    expected_sha256, actual_sha256, detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ev["event_id"],
+                    ev["status"],
+                    ev["source_ref"],
+                    ev["observed_path"],
+                    ev["expected_sha256"],
+                    ev["actual_sha256"],
+                    ev["detail"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, drift_jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, SHA-256, and drift.")
+    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Optional SHA-256 manifest or CSV file to compare against for missing/changed items",
+    )
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
+    )
+    args = parser.parse_args()
+
+    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
+    records = collect_records(args.root, args.out_dir, excludes)
+    drift_events: list[dict] = []
+    if args.baseline is not None:
+        baseline_entries = load_baseline_entries(args.baseline, args.root)
+        drift_events = compare_against_baseline(records, baseline_entries, args.root)
+    write_master_outputs(records, args.out_dir, drift_events)
+
+
+if __name__ == "__main__":
+    main()
+head.returncodebranch.returncodeartifact.nameartifact.name1artifact.nameartifact.name
+#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(shead.returncode#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, SHA-256 hashes, and baseline drift."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+MANIFEST_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(status.stdout.strip())
+
+        fsck = subprocess.run(
+            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
+            capture_output=True, text=True, check=False, timeout=30,
+        )
+        if fsck.returncode == 0:
+            info["unreachable_objects"] = sum(
+                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
+            )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        info["git_error"] = str(exc)
+    return info
+
+
+def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
+    records: list[dict] = []
+    out_resolved = out_dir.resolve()
+
+    for current_root, dirs, files in os.walk(root, followlinks=False):
+        current_path = Path(current_root)
+        current_resolved = current_path.resolve()
+
+        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
+            dirs[:] = []
+            continue
+
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in exclude_dirs and not (current_path / d).is_symlink()
+        )
+
+        git_meta = git_repo_info(current_path)
+        if git_meta is not None:
+            git_payload = json.dumps(git_meta, sort_keys=True)
+            records.append({
+                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
+                "kind": "git_repo",
+                "path": str(current_path),
+                "size": 0,
+                "sha256": sha256_bytes(git_payload.encode()),
+                "archive_count": 0,
+                "meta_json": git_payload,
+            })
+
+        for fname in sorted(files):
+            fpath = current_path / fname
+            if fpath.is_symlink() or not fpath.is_file():
+                continue
+            try:
+                st = fpath.lstat()
+                digest = sha256_file(fpath)
+            except OSError as exc:
+                records.append({
+                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
+                    "kind": "file_error",
+                    "path": str(fpath),
+                    "size": 0,
+                    "sha256": "",
+                    "archive_count": 0,
+                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
+                })
+                continue
+
+            archive_entries = inspect_archive(fpath)
+            kind = "archive" if archive_entries else "file"
+            meta = {
+                "mode": oct(st.st_mode & 0o7777),
+                "mtime_ns": st.st_mtime_ns,
+                "archive_entries": archive_entries,
+            }
+            records.append({
+                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
+                "kind": kind,
+                "path": str(fpath),
+                "size": st.st_size,
+                "sha256": digest,
+                "archive_count": len(archive_entries),
+                "meta_json": json.dumps(meta, sort_keys=True),
+            })
+
+    return records
+
+
+def load_baseline_entries(baseline_path: Path, root: Path) -> list[dict]:
+    """Load expected items from a SHA-256 manifest or CSV file."""
+    if not baseline_path.is_file():
+        raise FileNotFoundError(f"Baseline file does not exist: {baseline_path}")
+
+    entries: list[dict] = []
+    if baseline_path.suffix.lower() == ".csv":
+        with baseline_path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            for idx, row in enumerate(reader, start=1):
+                clean_row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+                digest = (
+                    clean_row.get("sha256")
+                    or clean_row.get("sha256_digest")
+                    or clean_row.get("expected_sha256")
+                    or ""
+                ).lower()
+                raw_path = (
+                    clean_row.get("path")
+                    or clean_row.get("file_path")
+                    or clean_row.get("identifier")
+                    or clean_row.get("rule_id")
+                    or f"csv_row_{idx}"
+                )
+                resolved_path = str((root / raw_path).resolve()) if not Path(raw_path).is_absolute() else str(Path(raw_path).resolve())
+                entries.append({
+                    "source_ref": raw_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest if SHA256_RE.match(digest) else "",
+                })
+    else:
+        for line_no, raw_line in enumerate(baseline_path.read_text(encoding="utf-8").splitlines(), start=1):
+            line = raw_line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = MANIFEST_LINE_RE.match(line)
+            if match:
+                digest, rel_path = match.group(1).lower(), match.group(2).strip()
+                resolved_path = str((root / rel_path).resolve()) if not Path(rel_path).is_absolute() else str(Path(rel_path).resolve())
+                entries.append({
+                    "source_ref": rel_path,
+                    "resolved_path": resolved_path,
+                    "expected_sha256": digest,
+                })
+            else:
+                entries.append({
+                    "source_ref": f"manifest_line_{line_no}",
+                    "resolved_path": "",
+                    "expected_sha256": "",
+                    "parse_error": f"Unrecognized manifest line: {line}",
+                })
+    return entries
+
+
+def compare_against_baseline(records: list[dict], baseline_entries: list[dict], root: Path) -> list[dict]:
+    """Return drift records for missing or digest-changed items."""
+    by_resolved_path: dict[str, dict] = {}
+    by_basename: dict[str, list[dict]] = {}
+    all_observed_digests: set[str] = set()
+
+    for rec in records:
+        if rec.get("kind") not in ("file", "archive"):
+            continue
+        p = Path(rec["path"])
+        resolved = str(p.resolve())
+        by_resolved_path[resolved] = rec
+        by_basename.setdefault(p.name, []).append(rec)
+        if rec.get("sha256"):
+            all_observed_digests.add(rec["sha256"].lower())
+
+    drift_events: list[dict] = []
+    seen_events: set[tuple[str, str, str]] = set()
+
+    for item in baseline_entries:
+        source_ref = item["source_ref"]
+        expected_sha = item.get("expected_sha256", "")
+        resolved_path = item.get("resolved_path", "")
+
+        matched_rec = by_resolved_path.get(resolved_path) if resolved_path else None
+        if matched_rec is None and source_ref:
+            candidates = by_basename.get(Path(source_ref).name, [])
+            if len(candidates) == 1:
+                matched_rec = candidates[0]
+
+        if matched_rec is None:
+            # If expected_sha exists anywhere in indexed files, treat as moved/present; otherwise missing
+            if expected_sha and expected_sha in all_observed_digests:
+                continue
+            event_key = ("missing", source_ref, expected_sha)
+            if event_key not in seen_events:
+                seen_events.add(event_key)
+                drift_events.append({
+                    "event_id": sha256_bytes(f"missing:{source_ref}:{expected_sha}".encode()),
+                    "status": "missing",
+                    "source_ref": source_ref,
+                    "observed_path": matched_rec["path"] if matched_rec else "",
+                    "expected_sha256": expected_sha,
+                    "actual_sha256": "",
+                    "detail": item.get("parse_error", "Target item not found in indexed files"),
+                })
+        else:
+            actual_sha = (matched_rec.get("sha256") or "").lower()
+            if expected_sha and actual_sha != expected_sha:
+                event_key = ("changed", matched_rec["path"], f"{expected_sha}->{actual_sha}")
+                if event_key not in seen_events:
+                    seen_events.add(event_key)
+                    drift_events.append({
+                        "event_id": sha256_bytes(f"changed:{matched_rec['path']}:{expected_sha}:{actual_sha}".encode()),
+                        "status": "changed",
+                        "source_ref": source_ref,
+                        "observed_path": matched_rec["path"],
+                        "expected_sha256": expected_sha,
+                        "actual_sha256": actual_sha,
+                        "detail": "SHA-256 digest differs from baseline",
+                    })
+
+    return drift_events
+
+
+def write_master_outputs(records: list[dict], out_dir: Path, drift_events: list[dict] | None = None) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    jsonl_path = out_dir / "master_records.jsonl"
+    drift_jsonl_path = out_dir / "drift_report.jsonl"
+    db_path = out_dir / "master_tracker.db"
+    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
+
+    seen: set[str] = set()
+    unique_records: list[dict] = []
+    for rec in records:
+        rid = rec["record_id"]
+        if rid not in seen:
+            seen.add(rid)
+            unique_records.append(rec)
+
+    events = drift_events or []
+
+    with jsonl_path.open("w", encoding="utf-8") as jf:
+        for rec in unique_records:
+            jf.write(json.dumps(rec, sort_keys=True) + "\n")
+
+    with drift_jsonl_path.open("w", encoding="utf-8") as df:
+        for ev in events:
+            df.write(json.dumps(ev, sort_keys=True) + "\n")
+
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS master_records (
+                record_id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                archive_count INTEGER NOT NULL,
+                meta_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS drift_events (
+                event_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL,
+                source_ref TEXT NOT NULL,
+                observed_path TEXT NOT NULL,
+                expected_sha256 TEXT NOT NULL,
+                actual_sha256 TEXT NOT NULL,
+                detail TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS tracker_summary AS
+            SELECT
+                kind,
+                COUNT(*) AS item_count,
+                SUM(size) AS total_bytes,
+                SUM(archive_count) AS total_archive_members
+            FROM master_records
+            GROUP BY kind
+            """
+        )
+        conn.execute(
+            """
+            CREATE VIEW IF NOT EXISTS drift_summary AS
+            SELECT
+                status,
+                COUNT(*) AS event_count
+            FROM drift_events
+            GROUP BY status
+            ORDER BY status
+            """
+        )
+        for rec in unique_records:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO master_records (
+                    record_id, kind, path, size, sha256, archive_count, meta_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    rec["record_id"],
+                    rec["kind"],
+                    rec["path"],
+                    rec["size"],
+                    rec["sha256"],
+                    rec["archive_count"],
+                    rec["meta_json"],
+                ),
+            )
+        for ev in events:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO drift_events (
+                    event_id, status, source_ref, observed_path,
+                    expected_sha256, actual_sha256, detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ev["event_id"],
+                    ev["status"],
+                    ev["source_ref"],
+                    ev["observed_path"],
+                    ev["expected_sha256"],
+                    ev["actual_sha256"],
+                    ev["detail"],
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    with manifest_path.open("w", encoding="utf-8") as mf:
+        for artifact in (jsonl_path, drift_jsonl_path, db_path):
+            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, SHA-256, and drift.")
+    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
+    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Optional SHA-256 manifest or CSV file to compare against for missing/changed items",
+    )
+    parser.add_argument(
+        "--exclude-dir",
+        action="append",
+        default=[],
+        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
+    )
+    args = parser.parse_args()
+
+    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
+    records = collect_records(args.root, args.out_dir, excludes)
+    drift_events: list[dict] = []
+    if args.baseline is not None:
+        baseline_entries = load_baseline_entries(args.baseline, args.root)
+        drift_events = compare_against_baseline(records, baseline_entries, args.root)
+    write_master_outputs(records, args.out_dir, drift_events)
+
+
+if __name__ == "__main__":
+    main()
+head.returncodebranch.returncodeartifact.nameartifact.name1artifact.nameartifact.name
+#!/usr/bin/env python3
+"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import tarfile
+import zipfile
+from pathlib import Path
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def inspect_archive(path: Path) -> list[dict]:
+    entries: list[dict] = []
+    lower = path.name.lower()
+    try:
+        if lower.endswith(".zip") and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path, "r") as zf:
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    raw = zf.read(info.filename)
+                    entries.append({
+                        "member": info.filename,
+                        "size": info.file_size,
+                        "sha256": sha256_bytes(raw),
+                    })
+        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
+            with tarfile.open(path, "r:*") as tf:
+                for member in tf.getmembers():
+                    if not member.isfile():
+                        continue
+                    extracted = tf.extractfile(member)
+                    raw = extracted.read() if extracted else b""
+                    entries.append({
+                        "member": member.name,
+                        "size": member.size,
+                        "sha256": sha256_bytes(raw),
+                    })
+    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
+        entries.append({"member": "<error>", "error": str(exc)})
+    return entries
+
+
+def git_repo_info(repo_dir: Path) -> dict | None:
+    if not (repo_dir / ".git").exists():
+        return None
+    info: dict = {
+        "repo_path": str(repo_dir),
+        "head": "",
+        "branch": "",
+        "dirty": False,
+        "unreachable_objects": 0,
+    }
+    try:
+        head = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if head.returncode == 0:
+            info["head"] = head.stdout.strip()
+
+        branch = subprocess.run(
+            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if branch.returncode == 0:
+            info["branch"] = branch.stdout.strip()
+
+        status = subprocess.run(
+            ["git", "-C", str(repo_dir), "status", "--porcelain"],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if status.returncode == 0:
+            info["dirty"] = bool(s
 #!/usr/bin/env python3
 """Master tracker for files, archives, Git repositories, SHA-256 hashes, and baseline drift."""
 
@@ -26025,388 +32974,4 @@ def process_records_json(file_path, output_rows):
     
     locations = data.get('locations', []) or data.get('rawSignals', [])
     for loc in locations:
-        timestamp = parse_timestamp(loc.get('timestamp') or loc.get('timestampMs'))
-        lat = parse_e7(loc.get('latitudeE7')) if 'latitudeE7' in loc else loc.get('latitude')
-        lon = parse_e7(loc.get('longitudeE7')) if 'longitudeE7' in loc else loc.get('longitude')
-        accuracy = loc.get('accuracy')
-        altitude = loc.get('altitude')
-        velocity = loc.get('velocity') or loc.get('speed')
-        
-        output_rows.append({
-            'type': 'Raw_Ping',
-            'timestamp': timestamp,
-            'latitude': lat,
-            'longitude': lon,
-            'accuracy_meters': accuracy,
-            'altitude_meters': altitude,
-            'velocity_mps': velocity,
-            'place_name': None,
-            'address': None
-        })
-
-def process_semantic_json(file_path, output_rows):
-    """Parse Semantic Location History files or semanticSegments."""
-    print(f"Processing semantic history: {file_path}")
-    with open(file_path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-        
-    timeline_objects = data.get('timelineObjects', []) or data.get('semanticSegments', [])
-    for obj in timeline_objects:
-        # Handle Place Visits
-        if 'placeVisit' in obj:
-            pv = obj['placeVisit']
-            loc = pv.get('location', {})
-            duration = pv.get('duration', {})
-            
-            output_rows.append({
-                'type': 'Place_Visit',
-                'timestamp': parse_timestamp(duration.get('startTimestampMs') or duration.get('startTimestamp')),
-                'latitude': parse_e7(loc.get('latitudeE7')),
-                'longitude': parse_e7(loc.get('longitudeE7')),
-                'accuracy_meters': loc.get('locationConfidence'),
-    To integrate all of these diverse operations—ranging from enterprise data processing, sweepstakes, market research, and non-profits to large-scale engagements with Google, Hollywood studios, aerospace organizations (NASA, SpaceX, ISS), and federal or local agencies—into a single GitHub repository, you need a modular, multi-tier software architecture.
-Below is an enterprise-grade blueprint and repository structure designed to handle high-throughput data pipelines, secure asset management, and isolated operational modules.
-Unified GitHub Repository Structure (enterprise-omni-pipeline)
-enterprise-omni-pipeline/
-├── .github/
-│   └── workflows/
-│       ├── security-scan.yml          # Automated CI/CD (CodeQL, Trivy, SonarQube)
-│       └── backup-sync.yml            # Automated GPG encryption & rclone cron
-├── config/
-│   ├── caddy/
-│   │   └── Caddyfile                  # Reverse proxy, WAF, & TLS termination
-│   └── vault/
-│       └── policies.hcl               # Secrets management policies
-├── modules/
-│   ├── market_research/               # Sweepstakes, surveys, product testing parsers
-│   ├── media_pipeline/                # Hollywood asset management & EXR/audio handlers
-│   ├── aerospace_telemetry/           # CCSDS / ISS / SpaceX raw data stream processors
-│   └── investigative_logs/            # Secure SIEM log ingestion (Splunk, ELK, Wazuh)
-├── scripts/
-│   ├── archive_compress.sh            # zstd + tar + GPG encryption pipelines
-│   └── timeline_normalizer.py         # Google Timeline & historical data processor
-├── docker-compose.yml                 # Local multi-service orchestration
-└── README.md                          # Master documentation & operational runbook
-
-Core Implementation Components
-1. Master Docker Orchestration (docker-compose.yml)
-This configuration spins up local database storage, automated log ingestion, reverse proxy routing, and secure vault caching for your multi-sector operations.
-version: '3.8'
-
-services:
-  reverse-proxy:
-    image: caddy:latest
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./config/caddy/Caddyfile:/etc/caddy/Caddyfile
-      - caddy_data:/data
-    restart: unless-stopped
-
-  siem-engine:
-    image: wazuh/wazuh-manager:latest
-    ports:
-      - "1514:1514"
-      - "55000:55000"
-    environment:
-      - INDEXER_URL=https://siem-indexer:9200
-    restart: unless-stopped
-
-  vault-secrets:
-    image: hashicorp/vault:latest
-    ports:
-      - "8200:8200"
-    environment:
-      - VAULT_DEV_ROOT_TOKEN_ID=omni-secure-root-token
-    restart: unless-stopped
-
-volumes:
-  caddy_data:
-
-2. Automated Archiving & Encryption Script (scripts/archive_compress.sh)
-To securely package multi-sector datasets—ranging from marketing research archives to telemetry logs—this script applies wire-speed compression and strict GPG encryption.
-#!/usr/bin/env bash
-set -euo pipefail
-
-TARGET_DIR="./data_staging"
-ARCHIVE_NAME="omni_enterprise_archive_$(date +%Y%m%d_%H%M%S).tar.zst"
-ENCRYPTED_OUTPUT="${ARCHIVE_NAME}.gpg"
-
-echo "[*] Compressing staging directory via Zstandard..."
-tar -cf - "$TARGET_DIR" | zstd -19 -T0 -o "$ARCHIVE_NAME"
-
-echo "[*] Encrypting archive with AES-256..."
-gpg --symmetric --cipher-algo AES256 --batch --yes --passphrase "${ARCHIVE_PASSPHRASE:-DefaultSecureKey}" -o "$ENCRYPTED_OUTPUT" "$ARCHIVE_NAME"
-
-# Cleanup unencrypted tar
-rm -f "$ARCHIVE_NAME"
-echo "[+] Secure archive generated successfully: $ENCRYPTED_OUTPUT"
-
-3. CI/CD Security Workflow (.github/workflows/security-scan.yml)
-Ensures that all code contributions across your web apps, survey ingestion scrapers, and database connectors remain free of vulnerabilities.
-name: Enterprise Security & Compliance Scan
-
-on:
-  push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
-
-jobs:
-  analyze:
-    runs-on: ubuntu-latest
-    permissions:
-      security-events: write
-      actions: read
-      contents: read
-
-    steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
-
-    - name: Run Trivy Vulnerability Scanner
-      uses: aquasecurity/trivy-action@master
-      with:
-        scan-type: 'fs'
-        format: 'sarif'
-        output: 'trivy-results.sarif'
-        severity: 'CRITICAL,HIGH'
-
-    - name: Upload Trivy scan results to GitHub Security tab
-      uses: github/codeql-action/upload-sarif@v3
-      with:
-        sarif_file: 'trivy-results.sarif'
-
-Operational Summary
-By structuring your codebase around this modular template, you can simultaneously execute market research analysis, interface with enterprise client APIs, ingest high-frequency telemetry, and maintain zero-trust cryptographic backups—all inside a version-controlled repository framework.
-Would you like to expand any specific module—such as the market research survey parser or the aerospace telemetry stream handler—to build out its localized script?
-#!/usr/bin/env bash
-set -euo pipefail
-
-TARGET_DIR="./data_staging"
-ARCHIVE_NAME="omni_enterprise_archive_$(date +%Y%m%d_%H%M%S).tar.zst"
-ENCRYPTED_OUTPUT="${ARCHIVE_NAME}.gpg"
-
-echo "[*] Compressing staging directory via Zstandard..."
-tar -cf - "$TARGET_DIR" | zstd -19 -T0 -o "$ARCHIVE_NAME"
-
-echo "[*] Encrypting archive with AES-256..."
-gpg --symmetric --cipher-algo AES256 --batch --yes --passphrase "${ARCHIVE_PASSPHRASE:-DefaultSecureKey}" -o "$ENCRYPTED_OUTPUT" "$ARCHIVE_NAME"
-
-# Cleanup unencrypted tar
-rm -f "$ARCHIVE_NAME"
-echo "[+] Secure archive generated successfully: $ENCRYPTED_OUTPUT"
-enterprise-omni-pipeline/
-├── .github/
-│   └── workflows/
-│       ├── security-scan.yml          # Automated CI/CD (CodeQL, Trivy, SonarQube)
-│       └── backup-sync.yml            # Automated GPG encryption & rclone cron
-├── config/
-│   ├── caddy/
-│   │   └── Caddyfile                  # Reverse proxy, WAF, & TLS termination
-│   └── vault/
-│       └── policies.hcl               # Secrets management policies
-├── modules/
-│   ├── market_research/               # Sweepstakes, surveys, product testing parsers
-│   ├── media_pipeline/                # Hollywood asset management & EXR/audio handlers
-│   ├── aerospace_telemetry/           # CCSDS / ISS / SpaceX raw data stream processors
-│   └── investigative_logs/            # Secure SIEM log ingestion (Splunk, ELK, Wazuh)
-├── scripts/
-│   ├── archive_compress.sh            # zstd + tar + GPG encryption pipelines
-│   └── timeline_normalizer.py         # Google Timeline & historical data processor
-├── docker-compose.yml                 # Local multi-service orchestration
-└── README.md                          # Master documentation & operational runbook
-I want to build All of them in one GitHub codes and restore and backup and since everything all apps sweepstakes and surveys and product testing and feedback marketing research working with Google enterprises non-profit organizations and multi-billion dollar companies and small businesses and music producers and movie stars Hollywood NASA SpaceX and ISS and the FBI and CIA and daviess county sheriff's department I have a pi badge with the Davis county sheriff's department and the FBI and CIA and US government and US military and Hollywood and NASA and SpaceX and ISS # 1. Compress raw timeline dumps using Zstandard (maximum compression ratio at wire-speed)
-tar -cf - ./google_timeline_data | zstd -19 -T0 -o google_timeline_archive.tar.zst
-
-# 2. Encrypt using GnuPG symmetric AES-256 for secure storage
-gpg --symmetric --cipher-algo AES256 --passphrase "YOUR_SECURE_PASSPHRASE" -o google_timeline_archive.tar.zst.gpg google_timeline_archive.tar.zst
-
-# 3. Offsite cloud synchronization via rclone
-rclone copy google_timeline_archive.tar.zst.gpg remote_vault:encrypted_backups/
-#!/usr/bin/env python3
-import os
-import json
-import csv
-from datetime import datetime
-
-def parse_e7(val):
-    """Convert Google E7 integer coordinate to standard float degree."""
-    return float(val) / 1e7 if val is not None else None
-
-def parse_timestamp(ts_str_or_num):
-    """Normalize various timestamp formats to ISO 8601 UTC string."""
-    if not ts_str_or_num:
-        return None
-    try:
-        # Handle millisecond Unix timestamp string or int
-        if isinstance(ts_str_or_num, (int, float)) or (isinstance(ts_str_or_num, str) and ts_str_or_num.isdigit()):
-            ts_sec = float(ts_str_or_num) / 1000.0 if float(ts_str_or_num) > 1e11 else float(ts_str_or_num)
-            return datetime.utcfromtimestamp(ts_sec).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
-        # Handle ISO format strings
-        return str(ts_str_or_num)
-    except Exception:
-        return str(ts_str_or_num)
-
-def process_records_json(file_path, output_rows):
-    """Parse raw Records.json or rawSignals array."""
-    print(f"Processing raw records: {file_path}")
-    with open(file_path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-    
-    locations = data.get('locations', []) or data.get('rawSignals', [])
-    for loc in locations:
-        timestamp = parse_timestamp(loc.get('timestamp') or loc.get('timestampMs'))
-        lat = parse_e7(loc.get('latitudeE7')) if 'latitudeE7' in loc else loc.get('latitude')
-        lon = parse_e7(loc.get('longitudeE7')) if 'longitudeE7' in loc else loc.get('longitude')
-        accuracy = loc.get('accuracy')
-        altitude = loc.get('altitude')
-        velocity = loc.get('velocity') or loc.get('speed')
-        
-        output_rows.append({
-            'type': 'Raw_Ping',
-            'timestamp': timestamp,
-            'latitude': lat,
-            'longitude': lon,
-            'accuracy_meters': accuracy,
-            'altitude_meters': altitude,
-            'velocity_mps': velocity,
-            'place_name': None,
-            'address': None
-        })
-
-def process_semantic_json(file_path, output_rows):
-    """Parse Semantic Location History files or semanticSegments."""
-    print(f"Processing semantic history: {file_path}")
-    with open(file_path, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-        
-    timeline_objects = data.get('timelineObjects', []) or data.get('semanticSegments', [])
-    for obj in timeline_objects:
-        # Handle Place Visits
-        if 'placeVisit' in obj:
-            pv = obj['placeVisit']
-            loc = pv.get('location', {})
-            duration = pv.get('duration', {})
-            
-            output_rows.append({
-                'type': 'Place_Visit',
-                'timestamp': parse_timestamp(duration.get('startTimestampMs') or duration.get('startTimestamp')),
-                'latitude': parse_e7(loc.get('latitudeE7')),
-                'longitude': parse_e7(loc.get('longitudeE7')),
-                'accuracy_meters': loc.get('locationConfidence'),
-                'altitude_meters': None,
-                'velocity_mps': None,
-                'place_name': loc.get('name'),
-                'address': loc.get('address')
-            })
-            
-        # Handle Activity Segments (Transit)
-        elif 'activitySegment' in obj:
-            act = obj['activitySegment']
-            duration = act.get('duration', {})
-            s_loc = act.get('startLocation', {})
-            
-            output_rows.append({
-                'type': f"Activity_{act.get('activityType', 'UNKNOWN')}",
-                'timestamp': parse_timestamp(duration.get('startTimestampMs') or duration.get('startTimestamp')),
-                'latitude': parse_e7(s_loc.get('latitudeE7')),
-                'longitude': parse_e7(s_loc.get('longitudeE7')),
-                'accuracy_meters': act.get('confidence'),
-                'altitude_meters': None,
-                'velocity_mps': None,
-                'place_name': None,
-                'address': None
-            })
-
-def build_unified_timeline(input_directory, output_csv):
-    """Scan input directory for all JSON files and aggregate timeline data."""
-    all_rows = []
-    
-    for root, _, files in os.walk(input_directory):
-        for file in files:
-            if file.endswith('.json'):
-                full_path = os.path.join(root, file)
-                try:
-                    if 'Records' in file or 'location-history' in file or 'Timeline' in file:
-                        process_records_json(full_path, all_rows)
-                    else:
-                        process_semantic_json(full_path, all_rows)
-                except Exception as e:
-                    print(f"Skipping {file} due to parsing error: {e}")
-                    
-    # Sort all records strictly by timestamp
-    all_rows.sort(key=lambda x: str(x['timestamp']))
-    
-    # Write to CSV
-    fieldnames = ['type', 'timestamp', 'latitude', 'longitude', 'accuracy_meters', 'altitude_meters', 'velocity_mps', 'place_name', 'address']
-    with open(output_csv, 'w', newline='', encoding='utf-8') as f:
-        writer = csv.DictWriter(f, fieldnames=fieldnames)
-        writer.writeheader()
-        writer.writerows(all_rows)
-        
-    print(f"\n[+] Successfully exported {len(all_rows)} timeline entries to '{output_csv}'!")
-
-if __name__ == '__main__':
-    # Set the folder containing your extracted Takeout or device Timeline export
-    INPUT_DIR = "./google_timeline_data"
-    OUTPUT_CSV = "./complete_timeline_history.csv"
-    
-    if os.path.exists(INPUT_DIR):
-        build_unified_timeline(INPUT_DIR, OUTPUT_CSV)
-    else:
-        print(f"Directory '{INPUT_DIR}' not found. Please place your JSON export files inside it.")
-To provide a comprehensive, actionable operational framework incorporating all the compression tools, cybersecurity infrastructure, secure pipelines, and monitoring networks mentioned above, we can synthesize these elements into a unified, enterprise-grade architecture.
-Below is an end-to-end blueprint demonstrating how these layers integrate across data ingestion, secure transit, processing pipelines, and global monitoring.
-Unified Architecture Blueprint: Ingestion to Global Monitoring
-[ Edge Sources: ISS / Tactical / Hollywood / Forensic ]
-                       │
-                       ▼
-         [ Compression & Archiving Layer ]
-           (zstd, tar, EXR, EnCase .E01)
-                       │
-                       ▼
-     [ Secure Transit & VPN Overlay Network ]
-         (WireGuard, Tailscale, IPsec/IKEv2)
-                       │
-                       ▼
-       [ Processing & CI/CD Pipelines ]
-     (Kafka/NiFi, GitHub Actions, Kubernetes)
-                       │
-                       ▼
-       [ Security & Cryptographic Layer ]
-       (GnuPG, Vault, Caddy WAF, Splunk SIEM)
-                       │
-                       ▼
-     [ Global Monitoring & Intelligence Layer ]
-        (Shodan, Censys, RouteViews, RIPEstat)
-                       │
-                       ▼
-          [ Operational Dashboard ]
-
-Phase 1: Ingestion & High-Performance Compression
-Before data enters any secure pipeline, high-volume payloads—whether multi-terabyte Hollywood EXR frames, forensic disk images (.E01), or aerospace telemetry packets—must be compressed at wire speed.
- * Real-time Telemetry: Streamed via lz4 or zstd to minimize bandwidth consumption at tactical edges or space-to-ground links.
- * Archival & Storage: Bundled via tar and encrypted using symmetric AES-256 or GnuPG (gpg) containers before offsite synchronization via rclone or Aspera.
-Phase 2: Secure Transit & Zero-Trust Tunneling
-Data movement across multi-tenant environments, federal inter-agency nodes, or remote studio networks relies on hardened tunneling protocols.
- * Overlay Networks: Tailscale or ZeroTier establish zero-trust mesh topologies over public infrastructure.
- * Site-to-Site Hardening: High-throughput tunnels use WireGuard or IPsec/IKEv2 with modern cryptographic primitives (ChaCha20-Poly1305 or AES-GCM).
- * Reverse Proxies & Edge Security: Caddy or Nginx manage SSL/TLS termination, automated certificate lifecycle management, and Web Application Firewall (WAF) filtering.
-Phase 3: Processing, Automation, & CI/CD Pipelines
-Once payloads arrive at destination data centers or secure cloud enclaves, they are processed through automated workflows.
- * Code & Artifact Integrity: GitHub Actions and ArgoCD execute automated static code analysis (CodeQL, Trivy, SonarQube) to ensure zero-vulnerability deployments.
- * High-Throughput Ingestion: Apache Kafka and Apache NiFi ingest, parse, and route encrypted metadata streams for law enforcement, intelligence, or defense analysis.
- * Secrets & Key Lifecycle: HashiCorp Vault securely injects API keys, database credentials, and cryptographic material into active pipeline containers.
-Phase 4: Defense, SIEM, & Incident Response
-Operational visibility and threat detection across these pipelines are maintained through continuous monitoring stacks.
- * Log Ingestion & SIEM: Splunk, Elastic Security (ELK), and Wazuh aggregate system logs, audit trails, and proxy access logs (filtered via jq for rapid analysis).
- * Forensic & Threat Auditing: Tools like Autopsy and The Sleuth Kit reconstruct digital evidence or analyze container compromise indicators in isolated sandbox environments.
-Phase 5: Global Monitoring & BGP Routing Visibility
-At the outermost perimeter, infrastructure health, global routing integrity, and public-facing asset exposure are tracked continuously.
- * Attack Surface Discovery: Censys and Shodan monitor global IP space for exposed ports, unauthenticated endpoints, and outdated software versions.
- * Routing & Border Defense: RouteViews and RIPEstat provide real-time visibility into Border Gateway Protocol (BGP) route health, detecting potential hijacking or path anomalies before they impact secure tunnels.
-Recommended Next Steps
-Would you like to build an automated automation script (such as a Python or Shell script) to tie specific components of this framework together—such as an automated backup pipeline combining zstd, gpg encryption, and rclone synchronization?
-Me Edward  Evans <1981bobthedeveloper@gmail.com>, 1iq365daysayear@gmail.comREADME.mdHere is an expanded, production-ready framework that integrates global cybercrime statutes, international data access standards, a
+        timestamp = parse_timestamp(
