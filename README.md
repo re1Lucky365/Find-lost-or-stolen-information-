@@ -1,3 +1,99 @@
+bing.com/search?q=For cash app investments and PayPal and Wells Fargo and acorns online banking &form=DEEPSH&shm=co&traffictype=searchharderbfpr&shmgid=D9927CEB8F5DF027FD8DAC75694A9078&mgidx=0&cpltsrchif=1&convid=85bec7fc-2517-4431-a855-762b99c3b3df&convsig=fhm9QeWJ%2FkcGk8Vh68dh9Reb2Z6Mr2oyw7uuJXmmdhw%3D&cw=321&ch=239&darkschemeovr=1&showselans=1&showonly=topv2w&iframeid=cplt_frame_4&turnindex=2&input=Text&anstype=mag&FORM2=ICSBOX&safesearch=strict&csic=1&forcethemeonce=1&ssp=1&cc=us&PC=SANSAAND
+https://www.bing.com/search?q=For%20cash%20app%20investments%20and%20PayPal%20and%20Wells%20Fargo%20and%20acorns%20online%20banking%20&form=DEEPSH&shm=co&traffictype=searchharderbfpr&shmgid=D9927CEB8F5DF027FD8DAC75694A9078&mgidx=0&cpltsrchif=1&convid=85bec7fc-2517-4431-a855-762b99c3b3df&convsig=fhm9QeWJ%2FkcGk8Vh68dh9Reb2Z6Mr2oyw7uuJXmmdhw%3D&cw=321&ch=239&darkschemeovr=1&showselans=1&showonly=topv2w&iframeid=cplt_frame_4&turnindex=2&input=Text&anstype=mag&FORM2=ICSBOX&safesearch=strict&csic=1&forcethemeonce=1&ssp=1&cc=us&PC=SANSAAND
+lg-twn.provenpixel.com/plp.php?sigd=0_0_0_0_0_320_694.68fd47.tgk9re&zoneid=8165&oadest=youtube.com&clickid=partner-983b8298-e279-4de7-9c98-59b3bf8fb920
+https://lg-twn.provenpixel.com/plp.php?sigd=0_0_0_0_0_320_694.68fd47.tgk9re&zoneid=8165&oadest=youtube.com&clickid=partner-983b8298-e279-4de7-9c98-59b3bf8fb920
+Google
+https://www.google.com/
+Contact Us
+https://www.youtube.com/t/contact_us?hl=en_US&utm_source=copilot.com
+Hybrid format (Most power Free online open source developer's software
+https://copilot.microsoft.com/shares/jSWr7cLVLws69vuWX98tG
+You’re trying to do two big things at once: ...
+https://copilot.microsoft.com/shares/8XJze771zcATnuSnEeQVQ
+I need contact email address for thes companies
+https://copilot.microsoft.com/shares/rTWPkRKk5jxPDtQyrJ4iY
+Samsung Find
+https://samsungfind.samsung.com/login
+Samsung Pay Benefits - Activating Cashback
+https://samsung.joinkudos.com/merchant-redirect?merchant=%7B%22id%22%3A%2294359%22%2C%22name%22%3A%22Samsung%22%2C%22url%22%3A%22samsung.com%22%7D&rewardCoefficient=0&boostMultiplier=2&boostDisplayType=PERCENTAGE&boostShowUpTo=1&boostPreviousAmount=null&pageType=UNKNOWN&isBoostActivation=1&returnURL=https%3A%2F%2Fclick.linksynergy.com%2Ffs-bin%2Fclick%3Fid%3DSfA*TxYfVH0%26offerid%3D1122500.17%26subid%3D0%26type%3D4%26u1%3D5ad341ce47f29e73ba3a05ce6244c7698130ba7c.94359.880abc9b-2664-4217-ba01-8011f5a29cc8%26url%3Dhttps%253A%252F%252Fsamsungfind.samsung.com%252Flogin&isFlashBoost=false&context=BOOST_ACTIVATION&tenant=samsung
+Samsung Find
+https://samsungfind.samsung.com/?modal=settings
+Sign in
+https://account.samsung.com/iam/oauth2/authorize?response_type=code&client_id=kv5di1wr19&locale=en-US&countryCode=US&redirect_uri=https%3A%2F%2Fwww.samsung.com%2Faemapi%2Fv6%2Fdata-login%2FafterLogin.us.json&state=GLBit59xz5mdbl&goBackURL=https%3A%2F%2Fwww.samsung.com%2Fus%2Fsupport%2F&scope=
+click.linksynergy.com/fs-bin/click?u1=1162600162&id=RS843rWg1v0&offerid=1122500&type=3&subid=0
+https://click.linksynergy.com/fs-bin/click?u1=1162600162&id=RS843rWg1v0&offerid=1122500&type=3&subid=0
+One account. Any device.
+https://account.samsung.com/iam/sign-in/galaxy-device
+Support Home | Official Samsung Support US
+https://www.samsung.com/us/support/
+Microsoft Privacy Statement – Microsoft privacy
+https://www.microsoft.com/en-us/privacy/privacystatement?utm_source=copilot.com
+lg-zhr.provenpixel.com/plp.php?sigd=980_1609_0_0_0_320_694.d33e50.tga7ew&zoneid=8165&oadest=microsoft.com&clickid=partner-9de86369-e865-4923-aca3-57f02fb6a7e2
+https://lg-zhr.provenpixel.com/plp.php?sigd=980_1609_0_0_0_320_694.d33e50.tga7ew&zoneid=8165&oadest=microsoft.com&clickid=partner-9de86369-e865-4923-aca3-57f02fb6a7e2
+api-partners.kindred.co/clicks/activate?UserId=f1779ac1-3873-429b-9ebf-f035e4887fff&ConsentString=CQldjZ6QldjZ6AKACBktAaEgAP_gAAAAAGmQg1NX_H__bX9v-Xr36ft0eY1f99j77uQxBhfJs-4FyLvW_JwX32EyNE26tqYKmRIEu3ZBIQFtHJnURVihaogVrzHsYkGchTNKJ-BkgHMRa2dYCF5vmYtj-QKZ5_p_d3f52T_9_dv-3dzzz91nv3f9f2dlcKida59tH_n_bRKb-7Ie9-7-_4v09t_rk2_eTVv_9evv79-u_t____9_9__AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAEAAAAA.Ig1NX_H__bX9v-Xr36ft0eY1f99j77uQxBhfJs-4FyLvW_JwX32EyNE26tqYKmRIEu3ZBIQFtHJnURVihaogVrzHsYkGchTNKJ-BkgHMRa2dYCF5vmYtj-QKZ5_p_d3f52T_9_dv-3dzzz91nv3f9f2dlcKida59tH_n_bRKb-7Ie9-7-_4v09t_rk2_eTVv_9evv79-u_t____9_9__AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAE&TrackingLink=https%253A%252F%252Flg.provenpixel.com%252Fplp.php%253Fzoneid%253D8165%2526oadest%253Dmicrosoft.com%2526clickid%253Dpartner-9de86369-e865-4923-aca3-57f02fb6a7e2&Source=Android&PartnerId=aa585b02-6da3-422a-1bb7-08dac0dee4f2
+https://api-partners.kindred.co/clicks/activate?UserId=f1779ac1-3873-429b-9ebf-f035e4887fff&ConsentString=CQldjZ6QldjZ6AKACBktAaEgAP_gAAAAAGmQg1NX_H__bX9v-Xr36ft0eY1f99j77uQxBhfJs-4FyLvW_JwX32EyNE26tqYKmRIEu3ZBIQFtHJnURVihaogVrzHsYkGchTNKJ-BkgHMRa2dYCF5vmYtj-QKZ5_p_d3f52T_9_dv-3dzzz91nv3f9f2dlcKida59tH_n_bRKb-7Ie9-7-_4v09t_rk2_eTVv_9evv79-u_t____9_9__AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAEAAAAA.Ig1NX_H__bX9v-Xr36ft0eY1f99j77uQxBhfJs-4FyLvW_JwX32EyNE26tqYKmRIEu3ZBIQFtHJnURVihaogVrzHsYkGchTNKJ-BkgHMRa2dYCF5vmYtj-QKZ5_p_d3f52T_9_dv-3dzzz91nv3f9f2dlcKida59tH_n_bRKb-7Ie9-7-_4v09t_rk2_eTVv_9evv79-u_t____9_9__AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAE&TrackingLink=https%253A%252F%252Flg.provenpixel.com%252Fplp.php%253Fzoneid%253D8165%2526oadest%253Dmicrosoft.com%2526clickid%253Dpartner-9de86369-e865-4923-aca3-57f02fb6a7e2&Source=Android&PartnerId=aa585b02-6da3-422a-1bb7-08dac0dee4f2
+Google Play
+https://play.google/comment-posting-policy/
+Health Insurance Quotes - Affordable Health Plan Options 2026
+https://enter.yourpocket.com/
+Your Pocket
+https://enter.yourpocket.com/?site_id=257&LPGID=1203&sequence_id=21770&forceReload=true&email=kcain0108%40gmail.com&aff_name=WIH%20SMS&aff_id=1705&aff_sub=T4YPGWFyphc260501&aff_sub2=f95010ca&ha_transaction_id=20f9912eaec7457ebfb81e38c7c7a17e&ha_offer_id=8460&first_name=Robert&last_name=Evans&phone=18127868164&address_1=606%20North%205th%20Ave&address_2=715%20Utica%20sellersburg%20rd&city=&state=IN&zip=47710&dob_m=&dob_d=&dob_y=&age=30&gender=male&dob=1995-07-08&job_title=
+Some House Republicans vote with Democrats to send more aid to Ukraine - YouTube
+https://m.youtube.com/watch?v=RMSua6JUWhM
+💔 HEARTBREAKING: Michael Bennett's Soul-Stirring "After I'm Gone" Performance! - YouTube
+https://m.youtube.com/watch?v=KeO7gOnIX34&list=RDKeO7gOnIX34&start_radio=1&pp=oAcB
+Google
+https://www.google.com/
+Welcome, friend - Inverted Passion
+https://invertedpassion.com/
+Online Coding Courses & Certifications | W3Schools — W3Schools.com
+https://campus.w3schools.com/
+Full Access - 45+ Certificates | W3Schools — W3Schools.com
+https://campus.w3schools.com/products/w3schools-full-access-course
+Full Access - 45+ Certificates | W3Schools — W3Schools.com
+https://campus.w3schools.com/products/w3schools-full-access-course#qv41JzyQBGT
+
+
+
+Need to collect signatures on documents?
+Use the link below to sign up for a free Docusign 30-day trial. No credit card required.
+https://docu.ly/androidfreetrial
+# Statement of Authorship, Ownership & Attribution
+
+**Principal / Claimed Owner:** Robert Edward Evans  
+**Location:** Washington, Indiana (Daviess County), United States  
+**Date:** December 17, 2026  
+**Associated Developer & Online Handles:** `re1Lucky365`, `adpsnake7-beep`, `adpbetty`, `@VergilLunar`, `@ROBERTEDWARD7518`, `@2RE1DEVELOPER365`, `@SNAKESKIN365`, `@gmail2co`  
+**Associated Email Identifiers:** `evansrobert517@gmail.com`, `evansrobert1496@gmail.com`
+
+## 1. Covered Works & Repositories
+Robert Edward Evans asserts authorship and/or ownership over the original governance documents, scripts, configurations, and project materials developed across the repositories and workflows listed below:
+- `sovereign-global-law-hub`
+- `global-recovery-roadmap`
+- `one-way-vault`
+- `ghidra-mcp-pipeline`
+- `gag-order-defense`
+- `yt-sponsor-monitor-hub`
+- `ldaputils` (fork/tooling extensions)
+- `secpolicy-validate`
+- Local ingestion, sealing, and tracking scripts (`ingest_and_seal.py`, `unified_diag_pipeline.py`, `master_auto_track.py`, `truth_finder_audit.py`, `backup_git_bundle.sh`)
+
+## 2. Scope & Licensing Boundaries
+- **Dual-Licensed Code (`MIT` / `Apache-2.0`):** Designated open-source software artifacts are offered under the MIT License or Apache License, Version 2.0, subject to preserving copyright notices and applicable license conditions.
+- **Excluded / Non-Licensed Materials:** Neither open-source license grants authority to hijack or impersonate accounts, misrepresent authorship, redistribute private records or personal data, or use separate creative/studio materials (such as `Brandy-lynn-snyder-studio` or third-party works) outside their express terms.
+
+## 3. Evidentiary Verification Method
+- **Cryptographic Digests:** Artifacts, exports, and Git bundles are indexed by `SHA-256` checksums and sealed with read-only permissions (`chmod a-w` / `0444`).
+- **Source & Account Records:** Ownership and account history are supported by original repository commits/bundles, local logs, platform account records, and preserved evidentiary exhibits.
+sha256sum \
+  ingest_and_seal.py \
+  test_ingest_and_seal.py \
+  secpolicy_validate.go \
+  backup_git_bundle.sh \
+  > OWNERSHIP_PROOF.sha256
+chmod 0444 OWNERSHIP_PROOF.sha256
+cat OWNERSHIP_PROOF.sha256
+
 Versatile-Ui/
 ├── .github/
 │   └── workflows/
@@ -27864,551 +27960,4 @@ from pathlib import Path
 
 
 def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def inspect_archive(path: Path) -> list[dict]:
-    entries: list[dict] = []
-    lower = path.name.lower()
-    try:
-        if lower.endswith(".zip") and zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path, "r") as zf:
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
-                    raw = zf.read(info.filename)
-                    entries.append({
-                        "member": info.filename,
-                        "size": info.file_size,
-                        "sha256": sha256_bytes(raw),
-                    })
-        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
-            with tarfile.open(path, "r:*") as tf:
-                for member in tf.getmembers():
-                    if not member.isfile():
-                        continue
-                    extracted = tf.extractfile(member)
-                    raw = extracted.read() if extracted else b""
-                    entries.append({
-                        "member": member.name,
-                        "size": member.size,
-                        "sha256": sha256_bytes(raw),
-                    })
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
-        entries.append({"member": "<error>", "error": str(exc)})
-    return entries
-
-
-def git_repo_info(repo_dir: Path) -> dict | None:
-    if not (repo_dir / ".git").exists():
-        return None
-    info: dict = {
-        "repo_path": str(repo_dir),
-        "head": "",
-        "branch": "",
-        "dirty": False,
-        "unreachable_objects": 0,
-    }
-    try:
-        head = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if head.returncode == 0:
-            info["head"] = head.stdout.strip()
-
-        branch = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if branch.returncode == 0:
-            info["branch"] = branch.stdout.strip()
-
-        status = subprocess.run(
-            ["git", "-C", str(repo_dir), "status", "--porcelain"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if status.returncode == 0:
-            info["dirty"] = bool(s
-#!/usr/bin/env python3
-"""Master tracker for files, archives, Git repositories, SHA-256 hashes, and baseline drift."""
-
-from __future__ import annotations
-
-import argparse
-import csv
-import hashlib
-import json
-import os
-import re
-import sqlite3
-import subprocess
-import tarfile
-import zipfile
-from pathlib import Path
-
-SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-MANIFEST_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+)$")
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def inspect_archive(path: Path) -> list[dict]:
-    entries: list[dict] = []
-    lower = path.name.lower()
-    try:
-        if lower.endswith(".zip") and zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path, "r") as zf:
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
-                    raw = zf.read(info.filename)
-                    entries.append({
-                        "member": info.filename,
-                        "size": info.file_size,
-                        "sha256": sha256_bytes(raw),
-                    })
-        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
-            with tarfile.open(path, "r:*") as tf:
-                for member in tf.getmembers():
-                    if not member.isfile():
-                        continue
-                    extracted = tf.extractfile(member)
-                    raw = extracted.read() if extracted else b""
-                    entries.append({
-                        "member": member.name,
-                        "size": member.size,
-                        "sha256": sha256_bytes(raw),
-                    })
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
-        entries.append({"member": "<error>", "error": str(exc)})
-    return entries
-
-
-def git_repo_info(repo_dir: Path) -> dict | None:
-    if not (repo_dir / ".git").exists():
-        return None
-    info: dict = {
-        "repo_path": str(repo_dir),
-        "head": "",
-        "branch": "",
-        "dirty": False,
-        "unreachable_objects": 0,
-    }
-    try:
-        head = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if head.returncode == 0:
-            info["head"] = head.stdout.strip()
-
-        branch = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if branch.returncode == 0:
-            info["branch"] = branch.stdout.strip()
-
-        status = subprocess.run(
-            ["git", "-C", str(repo_dir), "status", "--porcelain"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if status.returncode == 0:
-            info["dirty"] = bool(status.stdout.strip())
-
-        fsck = subprocess.run(
-            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
-            capture_output=True, text=True, check=False, timeout=30,
-        )
-        if fsck.returncode == 0:
-            info["unreachable_objects"] = sum(
-                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
-            )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        info["git_error"] = str(exc)
-    return info
-
-
-def collect_records(root: Path, out_dir: Path, exclude_dirs: set[str]) -> list[dict]:
-    records: list[dict] = []
-    out_resolved = out_dir.resolve()
-
-    for current_root, dirs, files in os.walk(root, followlinks=False):
-        current_path = Path(current_root)
-        current_resolved = current_path.resolve()
-
-        if current_resolved == out_resolved or out_resolved in current_resolved.parents:
-            dirs[:] = []
-            continue
-
-        dirs[:] = sorted(
-            d for d in dirs
-            if d not in exclude_dirs and not (current_path / d).is_symlink()
-        )
-
-        git_meta = git_repo_info(current_path)
-        if git_meta is not None:
-            git_payload = json.dumps(git_meta, sort_keys=True)
-            records.append({
-                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
-                "kind": "git_repo",
-                "path": str(current_path),
-                "size": 0,
-                "sha256": sha256_bytes(git_payload.encode()),
-                "archive_count": 0,
-                "meta_json": git_payload,
-            })
-
-        for fname in sorted(files):
-            fpath = current_path / fname
-            if fpath.is_symlink() or not fpath.is_file():
-                continue
-            try:
-                st = fpath.lstat()
-                digest = sha256_file(fpath)
-            except OSError as exc:
-                records.append({
-                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
-                    "kind": "file_error",
-                    "path": str(fpath),
-                    "size": 0,
-                    "sha256": "",
-                    "archive_count": 0,
-                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
-                })
-                continue
-
-            archive_entries = inspect_archive(fpath)
-            kind = "archive" if archive_entries else "file"
-            meta = {
-                "mode": oct(st.st_mode & 0o7777),
-                "mtime_ns": st.st_mtime_ns,
-                "archive_entries": archive_entries,
-            }
-            records.append({
-                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
-                "kind": kind,
-                "path": str(fpath),
-                "size": st.st_size,
-                "sha256": digest,
-                "archive_count": len(archive_entries),
-                "meta_json": json.dumps(meta, sort_keys=True),
-            })
-
-    return records
-
-
-def load_baseline_entries(baseline_path: Path, root: Path) -> list[dict]:
-    """Load expected items from a SHA-256 manifest or CSV file."""
-    if not baseline_path.is_file():
-        raise FileNotFoundError(f"Baseline file does not exist: {baseline_path}")
-
-    entries: list[dict] = []
-    if baseline_path.suffix.lower() == ".csv":
-        with baseline_path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
-            for idx, row in enumerate(reader, start=1):
-                clean_row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
-                digest = (
-                    clean_row.get("sha256")
-                    or clean_row.get("sha256_digest")
-                    or clean_row.get("expected_sha256")
-                    or ""
-                ).lower()
-                raw_path = (
-                    clean_row.get("path")
-                    or clean_row.get("file_path")
-                    or clean_row.get("identifier")
-                    or clean_row.get("rule_id")
-                    or f"csv_row_{idx}"
-                )
-                resolved_path = str((root / raw_path).resolve()) if not Path(raw_path).is_absolute() else str(Path(raw_path).resolve())
-                entries.append({
-                    "source_ref": raw_path,
-                    "resolved_path": resolved_path,
-                    "expected_sha256": digest if SHA256_RE.match(digest) else "",
-                })
-    else:
-        for line_no, raw_line in enumerate(baseline_path.read_text(encoding="utf-8").splitlines(), start=1):
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
-            match = MANIFEST_LINE_RE.match(line)
-            if match:
-                digest, rel_path = match.group(1).lower(), match.group(2).strip()
-                resolved_path = str((root / rel_path).resolve()) if not Path(rel_path).is_absolute() else str(Path(rel_path).resolve())
-                entries.append({
-                    "source_ref": rel_path,
-                    "resolved_path": resolved_path,
-                    "expected_sha256": digest,
-                })
-            else:
-                entries.append({
-                    "source_ref": f"manifest_line_{line_no}",
-                    "resolved_path": "",
-                    "expected_sha256": "",
-                    "parse_error": f"Unrecognized manifest line: {line}",
-                })
-    return entries
-
-
-def compare_against_baseline(records: list[dict], baseline_entries: list[dict], root: Path) -> list[dict]:
-    """Return drift records for missing or digest-changed items."""
-    by_resolved_path: dict[str, dict] = {}
-    by_basename: dict[str, list[dict]] = {}
-    all_observed_digests: set[str] = set()
-
-    for rec in records:
-        if rec.get("kind") not in ("file", "archive"):
-            continue
-        p = Path(rec["path"])
-        resolved = str(p.resolve())
-        by_resolved_path[resolved] = rec
-        by_basename.setdefault(p.name, []).append(rec)
-        if rec.get("sha256"):
-            all_observed_digests.add(rec["sha256"].lower())
-
-    drift_events: list[dict] = []
-    seen_events: set[tuple[str, str, str]] = set()
-
-    for item in baseline_entries:
-        source_ref = item["source_ref"]
-        expected_sha = item.get("expected_sha256", "")
-        resolved_path = item.get("resolved_path", "")
-
-        matched_rec = by_resolved_path.get(resolved_path) if resolved_path else None
-        if matched_rec is None and source_ref:
-            candidates = by_basename.get(Path(source_ref).name, [])
-            if len(candidates) == 1:
-                matched_rec = candidates[0]
-
-        if matched_rec is None:
-            # If expected_sha exists anywhere in indexed files, treat as moved/present; otherwise missing
-            if expected_sha and expected_sha in all_observed_digests:
-                continue
-            event_key = ("missing", source_ref, expected_sha)
-            if event_key not in seen_events:
-                seen_events.add(event_key)
-                drift_events.append({
-                    "event_id": sha256_bytes(f"missing:{source_ref}:{expected_sha}".encode()),
-                    "status": "missing",
-                    "source_ref": source_ref,
-                    "observed_path": matched_rec["path"] if matched_rec else "",
-                    "expected_sha256": expected_sha,
-                    "actual_sha256": "",
-                    "detail": item.get("parse_error", "Target item not found in indexed files"),
-                })
-        else:
-            actual_sha = (matched_rec.get("sha256") or "").lower()
-            if expected_sha and actual_sha != expected_sha:
-                event_key = ("changed", matched_rec["path"], f"{expected_sha}->{actual_sha}")
-                if event_key not in seen_events:
-                    seen_events.add(event_key)
-                    drift_events.append({
-                        "event_id": sha256_bytes(f"changed:{matched_rec['path']}:{expected_sha}:{actual_sha}".encode()),
-                        "status": "changed",
-                        "source_ref": source_ref,
-                        "observed_path": matched_rec["path"],
-                        "expected_sha256": expected_sha,
-                        "actual_sha256": actual_sha,
-                        "detail": "SHA-256 digest differs from baseline",
-                    })
-
-    return drift_events
-
-
-def write_master_outputs(records: list[dict], out_dir: Path, drift_events: list[dict] | None = None) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    jsonl_path = out_dir / "master_records.jsonl"
-    drift_jsonl_path = out_dir / "drift_report.jsonl"
-    db_path = out_dir / "master_tracker.db"
-    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
-
-    seen: set[str] = set()
-    unique_records: list[dict] = []
-    for rec in records:
-        rid = rec["record_id"]
-        if rid not in seen:
-            seen.add(rid)
-            unique_records.append(rec)
-
-    events = drift_events or []
-
-    with jsonl_path.open("w", encoding="utf-8") as jf:
-        for rec in unique_records:
-            jf.write(json.dumps(rec, sort_keys=True) + "\n")
-
-    with drift_jsonl_path.open("w", encoding="utf-8") as df:
-        for ev in events:
-            df.write(json.dumps(ev, sort_keys=True) + "\n")
-
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS master_records (
-                record_id TEXT PRIMARY KEY,
-                kind TEXT NOT NULL,
-                path TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                sha256 TEXT NOT NULL,
-                archive_count INTEGER NOT NULL,
-                meta_json TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS drift_events (
-                event_id TEXT PRIMARY KEY,
-                status TEXT NOT NULL,
-                source_ref TEXT NOT NULL,
-                observed_path TEXT NOT NULL,
-                expected_sha256 TEXT NOT NULL,
-                actual_sha256 TEXT NOT NULL,
-                detail TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE VIEW IF NOT EXISTS tracker_summary AS
-            SELECT
-                kind,
-                COUNT(*) AS item_count,
-                SUM(size) AS total_bytes,
-                SUM(archive_count) AS total_archive_members
-            FROM master_records
-            GROUP BY kind
-            """
-        )
-        conn.execute(
-            """
-            CREATE VIEW IF NOT EXISTS drift_summary AS
-            SELECT
-                status,
-                COUNT(*) AS event_count
-            FROM drift_events
-            GROUP BY status
-            ORDER BY status
-            """
-        )
-        for rec in unique_records:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO master_records (
-                    record_id, kind, path, size, sha256, archive_count, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    rec["record_id"],
-                    rec["kind"],
-                    rec["path"],
-                    rec["size"],
-                    rec["sha256"],
-                    rec["archive_count"],
-                    rec["meta_json"],
-                ),
-            )
-        for ev in events:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO drift_events (
-                    event_id, status, source_ref, observed_path,
-                    expected_sha256, actual_sha256, detail
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    ev["event_id"],
-                    ev["status"],
-                    ev["source_ref"],
-                    ev["observed_path"],
-                    ev["expected_sha256"],
-                    ev["actual_sha256"],
-                    ev["detail"],
-                ),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-
-    with manifest_path.open("w", encoding="utf-8") as mf:
-        for artifact in (jsonl_path, drift_jsonl_path, db_path):
-            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Master tracker for files, archives, Git state, SHA-256, and drift.")
-    parser.add_argument("--root", type=Path, required=True, help="Root workspace directory to scan")
-    parser.add_argument("--out-dir", type=Path, required=True, help="Destination directory for outputs")
-    parser.add_argument(
-        "--baseline",
-        type=Path,
-        default=None,
-        help="Optional SHA-256 manifest or CSV file to compare against for missing/changed items",
-    )
-    parser.add_argument(
-        "--exclude-dir",
-        action="append",
-        default=[],
-        help="Directory name to skip (repeatable; e.g., .git, __pycache__, .venv)",
-    )
-    args = parser.parse_args()
-
-    excludes = {"__pycache__", ".venv", "venv", "node_modules", *args.exclude_dir}
-    records = collect_records(args.root, args.out_dir, excludes)
-    drift_events: list[dict] = []
-    if args.baseline is not None:
-        baseline_entries = load_baseline_entries(args.baseline, args.root)
-        drift_events = compare_against_baseline(records, baseline_entries, args.root)
-    write_master_outputs(records, args.out_dir, drift_events)
-
-
-if __name__ == "__main__":
-    main()
-head.returncodebranch.returncodeartifact.nameartifact.name1artifact.nameartifact.name
-#!/usr/bin/env python3
-"""Master tracker for files, archives, Git repositories, and SHA-256 manifests."""
-
-from __future__ import annotations
-
-import argparse
-import hashlib
-import json
-import os
-import sqlite3
-import subprocess
-import tarfile
-import zipfile
-from pathlib import Path
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.upd
+    return hashlib.s
