@@ -1,3 +1,90 @@
+Skip to main contentAccessibility help
+
+
+
+evansrobert517@gmail.com
+
+AI Mode
+All
+Images
+Videos
+News
+Shopping
+Forums
+More
+Tools
+Roberts product testing and feedback (@evansrobert517)
+
+Facebook · Roberts product testing and feedback
+510+ followers
+I test products and give feedback to help develop better products and apps. (812) 642-4808 re5079491@gmail.com Contact
+AI Overview
+Public web search results for evansrobert517@gmail.com show several social media profiles linked to this email address or handle. 
+Public Profiles Found
+Facebook. The page Roberts product testing and feedback on Facebook uses the handle @evansrobert517 and lists a contact phone number and secondary email in its public details.
+Instagram. The profile Robert Evans (@robertevans2857) on Instagram displays evansrobert517@gmail.com directly in its public bio.
+TikTok. The account Robert (@hushpuppy063) on TikTok lists evansrobert517@gmail.com in its bio text. 
+Next Steps for Account Management & Privacy
+Recovering Access. If you are locked out of the underlying Google account or connected services without phone access, start with the Google Account Recovery portal and use each platform's email-based password reset flow.
+Removing Public Exposure. Because the email address is written directly in the bios of the Instagram and TikTok profiles, search engines index it publicly. Editing the profile bios or adjusting page contact visibility on Facebook will remove the email from future public search results. 
+Are you trying to regain access to one of these accounts, remove the email address from public search results, or check for other linked accounts?
+Try without personalization
+
+
+
+
+Show more
+Robert Evans (@robertevans2857)
+
+Instagram · robertevans2857
+220+ followers
+227 followers · 624 following · 2 posts · @robertevans2857: “evansrobert517@gmail.com”
+Robert (@hushpuppy063)
+
+TikTok · Robert
+7.8K+ followers
+Robert (@hushpuppy063) on TikTok | 2433 Likes. 7803 Followers. this is my old account I didn't abandon it evansrobert517@gmail.com.
+https://mail.google.com/mail/u/1/?hl=en_US
+
+Google
+https://mail.google.com › mail
+No information is available for this page.
+Learn why
+Missing: evansrobert517@ ‎| Show results with: evansrobert517@
+Roberts product testing and feedback (@evansrobert517)
+
+Facebook
+https://www.facebook.com › evansrobert517 › photos
+Roberts product testing and feedback. 517. I test products and give feedback to help develop better products and apps. (@evansrobert517)
+evansrobert517@gmail.com from www.facebook.com
+Images
+Roberts product testing and feedback (@evansrobert517 ...
+Roberts product testing and feedback (@evansrobert517 ...
+
+Facebook
+Roberts product testing and feedback (@evansrobert517 ...
+Roberts product testing and feedback (@evansrobert517 ...
+
+Facebook
+Roberts product testing and feedback (@evansrobert517 ...
+Roberts product testing and feedback (@evansrobert517 ...
+
+Facebook
+Show more images
+In order to show you the most relevant results, we have omitted some entries very similar to the 5 already displayed.
+If you like, you can repeat the search with the omitted results included.
+
+Results are personalized
+-
+Try without personalization
+Cedar Hall, Evansville, IN - Based on your places (Work)
+ - Update location
+Help
+Send feedback
+About
+Privacy
+Terms
+
 set -euo pipefail
 
 sudo chown -R adpbetty:adpbetty /var/lib/adpbetty-vault
@@ -27458,86 +27545,4 @@ import argparse
 import hashlib
 import json
 import os
-import sqlite3
-import subprocess
-import tarfile
-import zipfile
-from pathlib import Path
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def inspect_archive(path: Path) -> list[dict]:
-    entries: list[dict] = []
-    lower = path.name.lower()
-    try:
-        if lower.endswith(".zip") and zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path, "r") as zf:
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
-                    raw = zf.read(info.filename)
-                    entries.append({
-                        "member": info.filename,
-                        "size": info.file_size,
-                        "sha256": sha256_bytes(raw),
-                    })
-        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
-            with tarfile.open(path, "r:*") as tf:
-                for member in tf.getmembers():
-                    if not member.isfile():
-                        continue
-                    extracted = tf.extractfile(member)
-                    raw = extracted.read() if extracted else b""
-                    entries.append({
-                        "member": member.name,
-                        "size": member.size,
-                        "sha256": sha256_bytes(raw),
-                    })
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
-        entries.append({"member": "<error>", "error": str(exc)})
-    return entries
-
-
-def git_repo_info(repo_dir: Path) -> dict | None:
-    if not (repo_dir / ".git").exists():
-        return None
-    info: dict = {"repo_path": str(repo_dir), "head": "", "branch": "", "dirty": False, "unreachable_objects": 0}
-    try:
-        head = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if head.returncode == 0:
-            info["head"] = head.stdout.strip()
-
-        branch = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if branch.returncode == 0:
-            info["branch"] = branch.stdout.strip()
-
-        status = subprocess.run(
-            ["git", "-C", str(repo_dir), "status", "--porcelain"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if status.returncode == 0:
-            info["dirty"] = bool(status.stdout.strip())
-
-        fsck = subprocess.run(
-            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
-            capture_output=True, text=True, check=False, timeout=30,
-        )
-        if fsck.returncode == 0:
-            info["unreachable_
+import sqli
