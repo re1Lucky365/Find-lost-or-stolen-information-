@@ -313,6 +313,321 @@ def test_relocate_repo_drops_path_verifies_bundles_and_preserves_source(
     assert not (checked_out / "secrets").exists()
 pytest -q tests/test_relocate_repo.py
 
+git clone --mirror https://github.com/<owner>/<repo>.git repo.git
+cd repo.git
+git bundle create ../repo-full.bundle --all
+git bundle verify ../repo-full.bundle
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: relocate_repo.sh <source_url_or_path> <work_dir> [options]
+
+Options:
+  --keep-path <path>      Keep only this path (repeatable; uses --path)
+  --drop-path <path>      Drop this path (repeatable; uses --path ... --invert-paths)
+  --to-subdir <prefix>    Relocate kept tree under <prefix>/ (uses --to-subdirectory-filter)
+  --push-remote <url>     Push rewritten branches/tags to a new remote (never the source)
+  --dry-run               Verify bundle and filter, but skip pushing and final manifest write
+  -h, --help              Show this help
+EOF
+}
+
+if [[ $# -lt 2 ]]; then
+  usage
+  exit 2
+fi
+
+SOURCE_REPO="$1"
+WORK_DIR="$2"
+shift 2
+
+KEEP_PATHS=()
+DROP_PATHS=()
+TO_SUBDIR=""
+PUSH_REMOTE=""
+DRY_RUN=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --keep-path)
+      KEEP_PATHS+=("$2")
+      shift 2
+      ;;
+    --drop-path)
+      DROP_PATHS+=("$2")
+      shift 2
+      ;;
+    --to-subdir)
+      TO_SUBDIR="$2"
+      shift 2
+      ;;
+    --push-remote)
+      PUSH_REMOTE="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      usage
+      exit 2
+      ;;
+  esac
+done
+
+if [[ ${#KEEP_PATHS[@]} -gt 0 && ${#DROP_PATHS[@]} -gt 0 ]]; then
+  echo "Error: specify either --keep-path or --drop-path, not both." >&2
+  exit 2
+fi
+
+command -v git >/dev/null 2>&1 || { echo "git is required" >&2; exit 1; }
+git filter-repo --version >/dev/null 2>&1 || { echo "git-filter-repo is required" >&2; exit 1; }
+
+if [[ -e "$WORK_DIR" ]]; then
+  echo "Error: WORK_DIR already exists: $WORK_DIR" >&2
+  exit 2
+fi
+
+STAGE_MIRROR="${WORK_DIR}/stage-mirror.git"
+BUNDLE_PATH="${WORK_DIR}/source-snapshot.bundle"
+RELOCATED_REPO="${WORK_DIR}/relocated.git"
+MANIFEST_PATH="${WORK_DIR}/relocation.sha256"
+
+mkdir -p "$WORK_DIR"
+
+# 1. Read-only mirror clone of the original (never pushed to).
+git clone --mirror --no-local "$SOURCE_REPO" "$STAGE_MIRROR"
+
+# 2. Create and verify a Git bundle before any rewrite.
+git -C "$STAGE_MIRROR" bundle create "$BUNDLE_PATH" --all
+git -C "$STAGE_MIRROR" bundle verify "$BUNDLE_PATH"
+
+# 3. Clone from the verified bundle into a bare relocation target.
+git clone --mirror "$BUNDLE_PATH" "$RELOCATED_REPO"
+
+# 4. Rewrite history inside the isolated clone (git-filter-repo removes remotes by default).
+FILTER_ARGS=(--bare --force)
+for p in "${KEEP_PATHS[@]}"; do
+  FILTER_ARGS+=(--path "$p")
+done
+for p in "${DROP_PATHS[@]}"; do
+  FILTER_ARGS+=(--path "$p" --invert-paths)
+done
+if [[ -n "$TO_SUBDIR" ]]; then
+  FILTER_ARGS+=(--to-subdirectory-filter "$TO_SUBDIR")
+fi
+
+if [[ ${#FILTER_ARGS[@]} -gt 2 ]]; then
+  git -C "$RELOCATED_REPO" filter-repo "${FILTER_ARGS[@]}"
+else
+  # Still normalize/repack through filter-repo so origin/refs are detached cleanly.
+  git -C "$RELOCATED_REPO" filter-repo --bare --force
+fi
+
+# 5. Verify integrity of the rewritten repository and export a clean relocation bundle.
+git -C "$RELOCATED_REPO" fsck --strict --no-dangling
+REL_BUNDLE="${WORK_DIR}/relocated.bundle"
+git -C "$RELOCATED_REPO" bundle create "$REL_BUNDLE" --all
+git -C "$RELOCATED_REPO" bundle verify "$REL_BUNDLE"
+
+if [[ "$DRY_RUN" -eq 0 ]]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$BUNDLE_PATH" "$REL_BUNDLE" > "$MANIFEST_PATH"
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$BUNDLE_PATH" "$REL_BUNDLE" > "$MANIFEST_PATH"
+  fi
+  chmod 0440 "$MANIFEST_PATH" || true
+fi
+
+# 6. Optional push strictly to a new destination remote.
+if [[ -n "$PUSH_REMOTE" && "$DRY_RUN" -eq 0 ]]; then
+  if [[ "$PUSH_REMOTE" == "$SOURCE_REPO" ]]; then
+    echo "Refusing to push rewritten history back to SOURCE_REPO." >&2
+    exit 2
+  fi
+  git -C "$RELOCATED_REPO" remote add target "$PUSH_REMOTE"
+  git -C "$RELOCATED_REPO" push --mirror target
+fi
+
+echo "Relocation complete: $RELOCATED_REPO"
+echo "Verified bundle:   $REL_BUNDLE"
+from __future__ import annotations
+
+import hashlib
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+def _git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        text=True,
+        capture_output=True,
+    )
+    return proc.stdout.strip()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _find_script() -> Path:
+    candidates = [
+        Path(__file__).resolve().parent.parent / "scripts" / "relocate_repo.sh",
+        Path(__file__).resolve().parent.parent / "relocate_repo.sh",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    pytest.skip("relocate_repo.sh not found in expected repo locations")
+
+
+def _snapshot_repo_state(repo_dir: Path) -> dict[str, object]:
+    refs = _git(repo_dir, "show-ref")
+    head = _git(repo_dir, "rev-parse", "HEAD")
+    rev_list = _git(repo_dir, "rev-list", "--all", "--objects")
+    status = _git(repo_dir, "status", "--porcelain", "--ignored")
+    files = {
+        str(p.relative_to(repo_dir)): _sha256_file(p)
+        for p in sorted(repo_dir.rglob("*"))
+        if p.is_file() and ".git" not in p.parts
+    }
+    return {
+        "refs": refs,
+        "head": head,
+        "rev_list": rev_list,
+        "status": status,
+        "files": files,
+    }
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git is required")
+def test_relocate_repo_drops_path_verifies_bundles_and_preserves_source(
+    tmp_path: Path,
+) -> None:
+    if subprocess.run(["git", "filter-repo", "--version"], capture_output=True).returncode != 0:
+        pytest.skip("git-filter-repo is required")
+
+    script_path = _find_script()
+    source_repo = tmp_path / "source-repo"
+    source_repo.mkdir()
+
+    _git(source_repo, "init", "-b", "main")
+    _git(source_repo, "config", "user.name", "Vault Test")
+    _git(source_repo, "config", "user.email", "vault-test@example.invalid")
+
+    # Commit 1: keep vault files and secret/dropped artifact
+    (source_repo / "vault").mkdir()
+    (source_repo / "vault" / "policy.yaml").write_text("mode: one-way-in\n", encoding="utf-8")
+    (source_repo / "secrets").mkdir()
+    (source_repo / "secrets" / "leaked.env").write_text("API_TOKEN=test-value\n", encoding="utf-8")
+    _git(source_repo, "add", ".")
+    _git(source_repo, "commit", "-m", "initial commit")
+
+    # Commit 2: update both paths so the dropped path exists in history too
+    (source_repo / "vault" / "ledger.jsonl").write_text('{"seq":1}\n', encoding="utf-8")
+    (source_repo / "secrets" / "notes.txt").write_text("remove me\n", encoding="utf-8")
+    _git(source_repo, "add", ".")
+    _git(source_repo, "commit", "-m", "second commit")
+
+    # Add an untracked local file to ensure the source working tree is untouched
+    (source_repo / "local-scratch.txt").write_text("scratch\n", encoding="utf-8")
+
+    before_state = _snapshot_repo_state(source_repo)
+
+    work_dir = tmp_path / "relocate-work"
+    env = os.environ.copy()
+    env.setdefault("GIT_CONFIG_NOSYSTEM", "1")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(script_path),
+            str(source_repo),
+            str(work_dir),
+            "--drop-path",
+            "secrets",
+        ],
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    assert proc.returncode == 0, f"relocate_repo.sh failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+
+    # 1. Source repository must be completely untouched
+    after_state = _snapshot_repo_state(source_repo)
+    assert after_state == before_state
+
+    # 2. Both bundles must exist and pass git bundle verify
+    source_bundle = work_dir / "source-snapshot.bundle"
+    relocated_bundle = work_dir / "relocated.bundle"
+    relocated_repo = work_dir / "relocated.git"
+    manifest_path = work_dir / "relocation.sha256"
+
+    for bundle in (source_bundle, relocated_bundle):
+        assert bundle.is_file(), f"Missing bundle: {bundle}"
+        verify_proc = subprocess.run(
+            ["git", "-C", str(relocated_repo), "bundle", "verify", str(bundle)],
+            text=True,
+            capture_output=True,
+        )
+        assert verify_proc.returncode == 0, (
+            f"Bundle verify failed for {bundle}:\n{verify_proc.stdout}\n{verify_proc.stderr}"
+        )
+
+    # 3. Manifest checksums must match both bundles
+    assert manifest_path.is_file()
+    manifest_lines = [
+        line.strip()
+        for line in manifest_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    recorded = {}
+    for line in manifest_lines:
+        digest, file_path = line.split(maxsplit=1)
+        recorded[Path(file_path).name] = digest
+
+    assert recorded["source-snapshot.bundle"] == _sha256_file(source_bundle)
+    assert recorded["relocated.bundle"] == _sha256_file(relocated_bundle)
+
+    # 4. Dropped path must be absent from relocated repo history and checked-out bundle
+    history_paths = _git(
+        relocated_repo,
+        "log",
+        "--all",
+        "--pretty=format:",
+        "--name-only",
+    )
+    all_seen_paths = {p.strip() for p in history_paths.splitlines() if p.strip()}
+    assert "vault/policy.yaml" in all_seen_paths
+    assert "vault/ledger.jsonl" in all_seen_paths
+    assert not any(p == "secrets" or p.startswith("secrets/") for p in all_seen_paths)
+
+    checked_out = tmp_path / "checked-out"
+    _git(tmp_path, "clone", str(relocated_bundle), str(checked_out))
+    assert (checked_out / "vault" / "policy.yaml").is_file()
+    assert (checked_out / "vault" / "ledger.jsonl").is_file()
+    assert not (checked_out / "secrets").exists()
+pytest -q tests/test_relocate_repo.py
+
 Skip to main contentAccessibility help
 
 
@@ -27559,278 +27874,4 @@ GROUP BY subject_domain, credential_category;
     "credential_id": "PRM-SPONSOR-DISCLOSE-01",
     "credential_category": "permission",
     "subject_id": "SP_STUDIO_99",
-    "subject_domain": "youtube_sponsor",
-    "grant_code": "PAID_PROMOTION_PLACEMENT_OK",
-    "scope": "video_sponsorship_integration",
-    "issuer": "FTC-Disclosure-Compliance",
-    "status": "active"
-  },
-  {
-    "credential_id": "LIC-HW-SYNC-2026-01",
-    "credential_category": "license",
-    "subject_id": "HW_FILM_2026_01",
-    "subject_domain": "hollywood_entertainment",
-    "grant_code": "GLOBAL_TRAILER_SYNC_AND_CLIP_RIGHTS",
-    "scope": "theatrical_and_digital_promo",
-    "issuer": "Apex-Pictures-Legal",
-    "expires_at": "2027-12-31T23:59:59Z",
-    "status": "active"
-  }
-]
-            elif "credential_id" in rec and "credential_category" in rec:
-                validate(instance=rec, schema=governance_schema)
-                with conn:
-                    cur = conn.execute(
-                        """
-                        INSERT OR IGNORE INTO governance_credentials
-                        (record_id, credential_id, credential_category, subject_id, subject_domain,
-                         grant_code, key_fingerprint_sha256, scope, issuer, expires_at, status,
-                         pipeline_tag, ingested_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                        """,
-                        (
-                            rec["record_id"],
-                            rec["credential_id"],
-                            rec["credential_category"],
-                            rec["subject_id"],
-                            rec["subject_domain"],
-                            rec["grant_code"],
-docker run --rm \
-  --#!/usr/bin/env python3
-"""Index files, archive members, Git repository status, and SHA-256 digests into JSONL + SQLite."""
-
-from __future__ import annotations
-
-import argparse
-import hashlib
-import json
-import os
-import sqlite3
-import subprocess
-import tarfile
-import zipfile
-from pathlib import Path
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def inspect_archive(path: Path) -> list[dict]:
-    entries: list[dict] = []
-    lower = path.name.lower()
-    try:
-        if lower.endswith(".zip") and zipfile.is_zipfile(path):
-            with zipfile.ZipFile(path, "r") as zf:
-                for info in zf.infolist():
-                    if info.is_dir():
-                        continue
-                    raw = zf.read(info.filename)
-                    entries.append({
-                        "member": info.filename,
-                        "size": info.file_size,
-                        "sha256": sha256_bytes(raw),
-                    })
-        elif lower.endswith((".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".tar")) and tarfile.is_tarfile(path):
-            with tarfile.open(path, "r:*") as tf:
-                for member in tf.getmembers():
-                    if not member.isfile():
-                        continue
-                    extracted = tf.extractfile(member)
-                    raw = extracted.read() if extracted else b""
-                    entries.append({
-                        "member": member.name,
-                        "size": member.size,
-                        "sha256": sha256_bytes(raw),
-                    })
-    except (OSError, zipfile.BadZipFile, tarfile.TarError) as exc:
-        entries.append({"member": "<error>", "error": str(exc)})
-    return entries
-
-
-def git_repo_info(repo_dir: Path) -> dict | None:
-    if not (repo_dir / ".git").exists():
-        return None
-    info: dict = {"repo_path": str(repo_dir), "head": "", "branch": "", "dirty": False, "unreachable_objects": 0}
-    try:
-        head = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if head.returncode == 0:
-            info["head"] = head.stdout.strip()
-
-        branch = subprocess.run(
-            ["git", "-C", str(repo_dir), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if branch.returncode == 0:
-            info["branch"] = branch.stdout.strip()
-
-        status = subprocess.run(
-            ["git", "-C", str(repo_dir), "status", "--porcelain"],
-            capture_output=True, text=True, check=False, timeout=15,
-        )
-        if status.returncode == 0:
-            info["dirty"] = bool(status.stdout.strip())
-
-        fsck = subprocess.run(
-            ["git", "-C", str(repo_dir), "fsck", "--unreachable", "--dangling", "--no-reflogs"],
-            capture_output=True, text=True, check=False, timeout=30,
-        )
-        if fsck.returncode == 0:
-            info["unreachable_objects"] = sum(
-                1 for line in fsck.stdout.splitlines() if line.startswith(("unreachable ", "dangling "))
-            )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        info["git_error"] = str(exc)
-    return info
-
-
-def collect_records(root: Path, out_dir: Path) -> list[dict]:
-    records: list[dict] = []
-    out_resolved = out_dir.resolve()
-
-    for current_root, dirs, files in os.walk(root, followlinks=False):
-        current_path = Path(current_root)
-        if current_path.resolve() == out_resolved or out_resolved in current_path.resolve().parents:
-            dirs[:] = []
-            continue
-
-        git_meta = git_repo_info(current_path)
-        if git_meta is not None:
-            git_payload = json.dumps(git_meta, sort_keys=True)
-            records.append({
-                "record_id": sha256_bytes(f"git:{current_path}:{git_meta.get('head','')}".encode()),
-                "kind": "git_repo",
-                "path": str(current_path),
-                "size": 0,
-                "sha256": sha256_bytes(git_payload.encode()),
-                "archive_count": 0,
-                "meta_json": git_payload,
-            })
-
-        for fname in sorted(files):
-            fpath = current_path / fname
-            if fpath.is_symlink() or not fpath.is_file():
-                continue
-            try:
-                st = fpath.lstat()
-                digest = sha256_file(fpath)
-            except OSError as exc:
-                records.append({
-                    "record_id": sha256_bytes(f"err:{fpath}:{exc}".encode()),
-                    "kind": "file_error",
-                    "path": str(fpath),
-                    "size": 0,
-                    "sha256": "",
-                    "archive_count": 0,
-                    "meta_json": json.dumps({"error": str(exc)}, sort_keys=True),
-                })
-                continue
-
-            archive_entries = inspect_archive(fpath)
-            kind = "archive" if archive_entries else "file"
-            meta = {
-                "mode": oct(st.st_mode & 0o7777),
-                "mtime_ns": st.st_mtime_ns,
-                "archive_entries": archive_entries,
-            }
-            records.append({
-                "record_id": sha256_bytes(f"{kind}:{fpath}:{digest}".encode()),
-                "kind": kind,
-                "path": str(fpath),
-                "size": st.st_size,
-                "sha256": digest,
-                "archive_count": len(archive_entries),
-                "meta_json": json.dumps(meta, sort_keys=True),
-            })
-
-        dirs.sort()
-
-    return records
-
-
-def write_master_outputs(records: list[dict], out_dir: Path) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    jsonl_path = out_dir / "master_records.jsonl"
-    db_path = out_dir / "master_tracker.db"
-    manifest_path = out_dir / "MASTER_MANIFEST.sha256"
-
-    seen: set[str] = set()
-    unique_records: list[dict] = []
-    for rec in records:
-        rid = rec["record_id"]
-        if rid not in seen:
-            seen.add(rid)
-            unique_records.append(rec)
-
-    with jsonl_path.open("w", encoding="utf-8") as jf:
-        for rec in unique_records:
-            jf.write(json.dumps(rec, sort_keys=True) + "\n")
-
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS master_records (
-                record_id TEXT PRIMARY KEY,
-                kind TEXT NOT NULL,
-                path TEXT NOT NULL,
-                size INTEGER NOT NULL,
-                sha256 TEXT NOT NULL,
-                archive_count INTEGER NOT NULL,
-                meta_json TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE VIEW IF NOT EXISTS tracker_summary AS
-            SELECT
-                kind,
-                COUNT(*) AS item_count,
-                SUM(size) AS total_bytes,
-                SUM(archive_count) AS total_archive_members
-            FROM master_records
-            GROUP BY kind
-            """
-        )
-        for rec in unique_records:
-            conn.execute(
-                """
-                INSERT OR REPLACE INTO master_records (
-                    record_id, kind, path, size, sha256, archive_count, meta_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    rec["record_id"],
-                    rec["kind"],
-                    rec["path"],
-                    rec["size"],
-                    rec["sha256"],
-                    rec["archive_count"],
-                    rec["meta_json"],
-                ),
-            )
-        conn.commit()
-    finally:
-        conn.close()
-
-    with manifest_path.open("w", encoding="utf-8") as mf:
-        for artifact in (jsonl_path, db_path):
-            mf.write(f"{sha256_file(artifact)}  {artifact.name}\n")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Index files, archives, Git status, and SHA-256 hashes.")
-    parser.add_argument("--root", type=Path, required=True, help="Ta
+    "su
