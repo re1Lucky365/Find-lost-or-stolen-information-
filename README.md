@@ -1,3 +1,74 @@
+# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+
 git clone --mirror https://github.com/<owner>/<repo>.git repo.git
 cd repo.git
 git bundle create ../repo-full.bundle --all
@@ -27593,285 +27664,4 @@ from jsonschema import validate
 BASE_DIR = Path(__file__).resolve().parent.parent
 SCHEMA_DIR = BASE_DIR / "schemas"
 STAGING_DIR = BASE_DIR / "data" / "staging"
-STORE_DIR = BASE_DIR / "data" / "store"
-
-
-def canonical_sha256(payload: dict) -> str:
-    clean = {k: v for k, v in payload.items() if k not in ("record_id", "ingested_at")}
-    raw = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
-
-
-def load_schema(name: str) -> dict:
-    with open(SCHEMA_DIR / name, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-def init_db(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(db_path)
-    conn.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS youtube_channels (
-            record_id TEXT PRIMARY KEY,
-            channel_id TEXT NOT NULL,
-            handle TEXT NOT NULL,
-            title TEXT,
-            subscriber_count INTEGER,
-            monetization_status TEXT,
-            pipeline_tag TEXT NOT NULL,
-            ingested_at TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS youtube_sponsors (
-            record_id TEXT PRIMARY KEY,
-            sponsor_id TEXT NOT NULL,
-            sponsor_name TEXT NOT NULL,
-            category TEXT,
-            channel_id TEXT NOT NULL,
-            video_id TEXT NOT NULL,
-            disclosure_type TEXT,
-            status TEXT NOT NULL,
-            pipeline_tag TEXT NOT NULL,
-            ingested_at TEXT NOT NULL
-        );
-
-        CREATE VIEW IF NOT EXISTS sponsor_channel_summary AS
-        SELECT
-            c.handle,
-            c.channel_id,
-            COUNT(s.record_id) AS total_sponsorships,
-            SUM(CASE WHEN s.status = 'active' THEN 1 ELSE 0 END) AS active_deals
-        FROM youtube_channels c
-        LEFT JOIN youtube_sponsors s ON c.channel_id = s.channel_id
-        GROUP BY c.channel_id, c.handle;
-        """
-    )
-    return conn
-
-
-def write_manifest(store_dir: Path) -> None:
-    manifest_path = store_dir / "MANIFEST.sha256"
-    lines = []
-    for file_path in sorted(store_dir.iterdir()):
-        if file_path.is_file() and file_path.name != "MANIFEST.sha256":
-            digest = hashlib.sha256(file_path.read_bytes()).hexdigest()
-            lines.append(f"{digest}  {file_path.name}")
-    manifest_path.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
-
-
-def run_ingestion() -> None:
-    STORE_DIR.mkdir(parents=True, exist_ok=True)
-    STAGING_DIR.mkdir(parents=True, exist_ok=True)
-
-    channel_schema = load_schema("youtube_channel.schema.json")
-    sponsor_schema = load_schema("youtube_sponsor.schema.json")
-    conn = init_db(STORE_DIR / "adpbetty_yt_monitor.db")
-
-    now_iso = datetime.now(timezone.utc).isoformat()
-
-    for json_file in sorted(STAGING_DIR.glob("*.json")):
-        records = json.loads(json_file.read_text(encoding="utf-8"))
-        if isinstance(records, dict):
-            records = [records]
-
-        for rec in records:
-            rec.setdefault("pipeline_tag", "adpBetty")
-            rec["ingested_at"] = now_iso
-            rec["record_id"] = canonical_sha256(rec)
-
-            if "sponsor_id" in rec:
-                validate(instance=rec, schema=sponsor_schema)
-                cur = conn.execute(
-                    """
-                    INSERT OR IGNORE INTO youtube_sponsors
-                    (record_id, sponsor_id, sponsor_name, category, channel_id, video_id, disclosure_type, status, pipeline_tag, ingested_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        rec["record_id"],
-                        rec["sponsor_id"],
-                        rec["sponsor_name"],
-                        rec.get("category", "general"),
-                        rec["channel_id"],
-                        rec["video_id"],
-                        rec.get("disclosure_type", "unverified"),
-                        rec["status"],
-                        rec["pipeline_tag"],
-                        rec["ingested_at"],
-                    ),
-                )
-                if cur.rowcount:
-                    with open(STORE_DIR / "youtube_sponsors.jsonl", "a", encoding="utf-8") as jf:
-                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
-            else:
-                validate(instance=rec, schema=channel_schema)
-                cur = conn.execute(
-                    """
-                    INSERT OR IGNORE INTO youtube_channels
-                    (record_id, channel_id, handle, title, subscriber_count, monetization_status, pipeline_tag, ingested_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        rec["record_id"],
-                        rec["channel_id"],
-                        rec["handle"],
-                        rec.get("title", ""),
-                        rec.get("subscriber_count", 0),
-                        rec.get("monetization_status", "unknown"),
-                        rec["pipeline_tag"],
-                        rec["ingested_at"],
-                    ),
-                )
-                if cur.rowcount:
-                    with open(STORE_DIR / "youtube_channels.jsonl", "a", encoding="utf-8") as jf:
-                        jf.write(json.dumps(rec, sort_keys=True) + "\n")
-
-    conn.commit()
-
-    # Export summary CSV
-    rows = conn.execute("SELECT * FROM sponsor_channel_summary").fetchall()
-    with open(STORE_DIR / "sponsor_channel_summary.csv", "w", newline="", encoding="utf-8") as cf:
-        writer = csv.writer(cf)
-        writer.writerow(["handle", "channel_id", "total_sponsorships", "active_deals"])
-        writer.writerows(rows)
-
-    conn.close()
-    write_manifest(STORE_DIR)
-
-
-if __name__ == "__main__":
-    run_ingestion()
-.PHONY: ingest verify-manifest lock-staging test
-
-ingest:
-	python3 pipelines/ingest_yt_sponsors.py
-
-verify-manifest:
-	cd data/store && sha256sum -c MANIFEST.sha256
-
-lock-staging:
-	chmod -R a-w data/staging
-
-test:
-	pytest -v
-re1Lucky365/yt-sponsor-monitor-hub/
-├── schemas/
-│   ├── youtube_channel.schema.json
-│   ├── youtube_sponsor.schema.json
-│   ├── hollywood_entertainment.schema.json
-│   └── governance_credentials.schema.json   # NEW: Master keys, badges, permissions, licenses
-├── pipelines/
-│   └── ingest_yt_sponsors.py                # Routes & deduplicates all 4 entity domains
-├── tests/
-│   ├── test_yt_sponsor_hub.py
-│   └── test_governance_credentials.py       # NEW: Schema, view, and tamper tests
-└── data/store/
-    ├── adpbetty_yt_monitor.db
-    ├── governance_credentials.jsonl
-    ├── governance_domain_summary.csv
-    └── MANIFEST.sha256
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/governance_credentials.schema.json",
-  "title": "GovernanceCredentialRecord",
-  "type": "object",
-  "required": [
-    "record_id",
-    "credential_id",
-    "credential_category",
-    "subject_id",
-    "subject_domain",
-    "grant_code",
-    "issuer",
-    "status",
-    "pipeline_tag",
-    "ingested_at"
-  ],
-  "properties": {
-    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "credential_id": { "type": "string", "minLength": 1 },
-    "credential_category": {
-      "type": "string",
-      "enum": ["master_key", "badge", "permission", "license"]
-    },
-    "subject_id": { "type": "string", "minLength": 1 },
-    "subject_domain": {
-      "type": "string",
-      "enum": ["youtube_channel", "youtube_sponsor", "hollywood_entertainment", "system_operator"]
-    },
-    "grant_code": { "type": "string", "minLength": 1 },
-    "key_fingerprint_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "scope": { "type": "string" },
-    "issuer": { "type": "string", "minLength": 1 },
-    "expires_at": { "type": "string" },
-    "status": {
-      "type": "string",
-      "enum": ["active", "pending", "suspended", "revoked", "expired"]
-    },
-    "pipeline_tag": { "type": "string", "const": "adpBetty" },
-    "ingested_at": { "type": "string", "format": "date-time" }
-  },
-  "allOf": [
-    {
-      "if": {
-        "properties": { "credential_category": { "const": "master_key" } }
-      },
-      "then": {
-        "required": ["key_fingerprint_sha256"]
-      }
-    }
-  ],
-  "additionalProperties": false
-}
-CREATE TABLE IF NOT EXISTS governance_credentials (
-    record_id TEXT PRIMARY KEY,
-    credential_id TEXT NOT NULL,
-    credential_category TEXT NOT NULL,
-    subject_id TEXT NOT NULL,
-    subject_domain TEXT NOT NULL,
-    grant_code TEXT NOT NULL,
-    key_fingerprint_sha256 TEXT,
-    scope TEXT,
-    issuer TEXT NOT NULL,
-    expires_at TEXT,
-    status TEXT NOT NULL,
-    pipeline_tag TEXT NOT NULL,
-    ingested_at TEXT NOT NULL
-);
-
-CREATE VIEW IF NOT EXISTS governance_domain_summary AS
-SELECT
-    subject_domain,
-    credential_category,
-    COUNT(record_id) AS total_credentials,
-    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active_count,
-    SUM(CASE WHEN status IN ('revoked', 'suspended', 'expired') THEN 1 ELSE 0 END) AS inactive_count
-FROM governance_credentials
-GROUP BY subject_domain, credential_category;
-[
-  {
-    "credential_id": "MK-ADPBETTY-ROOT-01",
-    "credential_category": "master_key",
-    "subject_id": "re1Lucky365",
-    "subject_domain": "system_operator",
-    "grant_code": "MASTER_SIGNING_AUTHORITY",
-    "key_fingerprint_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "scope": "manifest_sign_and_lock",
-    "issuer": "adpBetty-Governance-CA",
-    "status": "active"
-  },
-  {
-    "credential_id": "BDG-YT-PARTNER-01",
-    "credential_category": "badge",
-    "subject_id": "UC_TEST_001",
-    "subject_domain": "youtube_channel",
-    "grant_code": "VERIFIED_OFFICIAL_CHANNEL",
-    "scope": "youtube_partner_program",
-    "issuer": "YouTube-Trust-Verification",
-    "status": "active"
-  },
-  {
-    "credential_id": "PRM-SPONSOR-DISCLOSE-01",
-    "credential_category": "permission",
-    "subject_id": "SP_STUDIO_99",
-    "su
+STORE_DIR = BASE_DIR / "data" / "
