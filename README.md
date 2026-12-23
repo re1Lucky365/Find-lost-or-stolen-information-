@@ -69,6 +69,77 @@ sha256sum -c LEDGER.sha256
 pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
 ./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
 
+# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+
 git clone --mirror https://github.com/<owner>/<repo>.git repo.git
 cd repo.git
 git bundle create ../repo-full.bundle --all
@@ -27588,80 +27659,4 @@ DOC.nameREADME.mdyt-sponsor-monitor-hub/
 │   └── store/            # Append-only SQLite, JSONL, MANIFEST.sha256
 ├── Makefile
 └── README.md
-ci-monitor-pipeline.ymlone_way_egress_policy.yamltest_yt_sponsor_pipeline.pypipeline_id: "adpBetty-global-yt-sponsor-monitor"
-owner: "re1Lucky365"
-architecture_mode: "one_way_in_no_way_out"
-default_effect: "deny"
-
-ingress:
-  zone: "VLAN_20_WORKLOADS"
-  allowed_sources:
-    - "youtube_data_api_v3"
-    - "sponsor_disclosure_feeds"
-    - "adpbetty_telemetry_stream"
-  validation_required: true
-  deduplication: "sha256_canonical"
-
-storage_boundary:
-  zone: "VLAN_30_BACKUP"
-  write_mode: "append_only"
-  egress_permitted: false
-  external_network_access: "blocked"
-  integrity_verification: "MANIFEST.sha256"
-  retention_policy: "immutable_ledger"
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_channel.schema.json",
-  "title": "YouTubeChannelRecord",
-  "type": "object",
-  "required": ["record_id", "channel_id", "handle", "platform", "pipeline_tag", "ingested_at"],
-  "additionalProperties": false,
-  "properties": {
-    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
-    "handle": { "type": "string", "pattern": "^@[a-zA-Z0-9._-]+$" },
-    "title": { "type": "string", "minLength": 1 },
-    "platform": { "type": "string", "const": "youtube" },
-    "pipeline_tag": { "type": "string", "const": "adpBetty" },
-    "subscriber_count": { "type": "integer", "minimum": 0 },
-    "video_count": { "type": "integer", "minimum": 0 },
-    "monetization_status": { "type": "string", "enum": ["active", "limited", "demonetized", "unknown"] },
-    "ingested_at": { "type": "string", "format": "date-time" }
-  }
-}
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/re1Lucky365/yt-sponsor-monitor-hub/schemas/youtube_sponsor.schema.json",
-  "title": "YouTubeSponsorRecord",
-  "type": "object",
-  "required": ["record_id", "sponsor_id", "sponsor_name", "channel_id", "video_id", "pipeline_tag", "status", "ingested_at"],
-  "additionalProperties": false,
-  "properties": {
-    "record_id": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-    "sponsor_id": { "type": "string", "minLength": 3 },
-    "sponsor_name": { "type": "string", "minLength": 1 },
-    "category": { "type": "string" },
-    "channel_id": { "type": "string", "pattern": "^UC[a-zA-Z0-9_-]{22}$" },
-    "video_id": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{11}$" },
-    "disclosure_type": { "type": "string", "enum": ["paid_promotion", "affiliate", "brand_deal", "unverified"] },
-    "deliverable_url": { "type": "string", "format": "uri" },
-    "status": { "type": "string", "enum": ["active", "pending", "completed", "flagged"] },
-    "pipeline_tag": { "type": "string", "const": "adpBetty" },
-    "ingested_at": { "type": "string", "format": "date-time" }
-  }
-}
-#!/usr/bin/env python3
-"""One-Way-In / No-Way-Out YouTube Channel & Sponsor Pipeline (adpBetty)."""
-
-import csv
-import hashlib
-import json
-import sqlite3
-from datetime import datetime, timezone
-from pathlib import Path
-from jsonschema import validate
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-SCHEMA_DIR = BASE_DIR / "schemas"
-STAGING_DIR = BASE_DIR / "data" / "staging"
-STORE_DIR = BASE_DIR / "data" / "
+ci-monitor-pipeline.ymlone_way_egress_policy.yamltest_yt_sponsor
