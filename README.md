@@ -1,3 +1,466 @@
+flows.csv
+git init -b main
+git add flows.csv sankey_flows.py README.md
+git commit -m "Add home network Sankey flow visualizer"
+gh repo create re1Lucky365/network-flow-sankey --private --source=. --remote=origin --push
+import pandas as pd
+import plotly.graph_objects as go
+
+df = pd.read_csv("flows.csv")
+
+labels = list(pd.unique(df[["source", "target"]].values.ravel("K")))
+label_to_index = {label: i for i, label in enumerate(labels)}
+
+fig = go.Figure(
+    data=[
+        go.Sankey(
+            node=dict(
+                pad=18,
+                thickness=20,
+                label=labels,
+            ),
+            link=dict(
+                source=df["source"].map(label_to_index),
+                target=df["target"].map(label_to_index),
+                value=df["value"],
+            ),
+        )
+    ]
+)
+
+fig.update_layout(
+    title_text="Home Network Flow Summary (MB)",
+    font_size=12,
+)
+fig.write_html("network_sankey.html")
+print("Saved network_sankey.html")
+# Network Flow Sankey
+
+Visualizes aggregated flow counts from a local network as an interactive Sankey diagram.
+
+## Setup and Run
+
+1. Install dependencies:
+   ```bash
+   pip install pandas plotly
+   ```
+2. Update `flows.csv` with summarized `source,target,value` counts (avoid committing sensitive IP addresses or logs).
+3. Generate the chart:
+   ```bash
+   python sankey_flows.py
+   ```
+4. Open `network_sankey.html` in a browser.
+# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+https://github.com/re1Lucky365/2# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+2https://github.com/re1Lucky365/0440export.py0440# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+0440{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+{
+  "schema_version": "2020-12",
+  "principal": "Robert Edward Evans",
+  "handles": ["re1Lucky365", "adpsnake7-beep", "adpbetty"],
+  "window": {
+    "start_date": "1981-10-09",
+    "end_date": "2026-12-22",
+    "elapsed_note": "45 years, 2 months, 13 days"
+  },
+  "historical_addresses": [
+    "1800 North 100 West, Washington, Indiana 47501",
+    "614 North Meridian Street, Washington, Indiana 47501"
+  ],
+  "vaults": {
+    "primary_vault": "adpbetty-one-way-vault",
+    "law_reference_hub": "sovereign-global-law-hub",
+    "ledger_policy": "append-only (LEDGER.jsonl untouched)",
+    "annual_index": "NOTES_INDEX.jsonl (2019-2027)",
+    "forward_schedule": "2027 quarterly 90-day identity_ledger.db checks"
+  },
+  "source_favorites": [
+    "re1Lucky365/evansrobert517-gmail.com",
+    "re1Lucky365/All-of-my-data-history-and-devices-super-clone-and-remove-all-of-my-information-from-the-internet-",
+    "re1Lucky365/Find-lost-or-stolen-information-",
+    "re1Lucky365/Personal-information-find-lost-or-stolen-automatically-re..."
+  ],
+  "status": "baseline_manifest_ready_for_local_sha256_seal"
+}
+# 1. Seal the 1981-10-09 -> 2026-12-22 manifest and compute SHA-256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json
+sha256sum manifests/timeline_1981-10-09_to_2026-12-22.json > manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+chmod 0440 manifests/timeline_1981-10-09_to_2026-12-22.json.sha256
+
+# 2. Verify ledger immutability and offline test suites
+sha256sum -c LEDGER.sha256
+pytest -q tests/test_quarantine_bundle_export.py tests/test_adpbetty.py
+./scripts/verify_renamed_repo.sh ./bundles ./LEDGER.sha256
+# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+# 1. Validate staged JSONL/CSV rows against Draft 2020-12 schemas and sync docs manifest
+make validate-staging-rows
+make verify-docs-sync
+
+# 2. Run the full offline test and verification suite
+make verify-all
+
+# 3. Seal the staging directory read-only and generate a verified Git bundle + SHA-256 manifest
+./scripts/seal_law_hub_bundle.sh
+make lock-staging
+# A. Mirror & bundle a source repo (verify before importing)
+git clone --mirror "https://github.com/re1Lucky365/<REPO_SLUG>.git" "mirrors/<REPO_SLUG>.git"
+git -C "mirrors/<REPO_SLUG>.git" bundle create "../bundles/<REPO_SLUG>.bundle" --all
+git bundle verify "bundles/<REPO_SLUG>.bundle"
+sha256sum "bundles/<REPO_SLUG>.bundle" > "bundles/<REPO_SLUG>.bundle.sha256"
+chmod a-w "bundles/<REPO_SLUG>.bundle" "bundles/<REPO_SLUG>.bundle.sha256"
+
+# B. Clone target vault & bring in a bundle on an isolated import branch
+git clone "https://github.com/adpbetty/adpbetty-one-way-vault.git" adpbetty-one-way-vault
+cd adpbetty-one-way-vault
+git checkout -b "import/<REPO_SLUG>"
+git fetch "../bundles/<REPO_SLUG>.bundle" "refs/heads/*:refs/remotes/import/<REPO_SLUG>/*"
+
+# C. Merge into a feature/review branch (never force-push over signed history)
+git checkout main
+git merge --no-ff --no-commit "import/<REPO_SLUG>/main"
+# Review diffs, strip any secrets/tokens/raw PII, confirm LEDGER.jsonl is untouched
+git status
+git commit -S -m "chore: import <REPO_SLUG> snapshot into staging branch"
+
+# D. Offline integrity check
+sha256sum -c ../bundles/<REPO_SLUG>.bundle.sha256
+./scripts/verify_renamed_repo.sh ../bundles ./LEDGER.sha256
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import stat
+from pathlib import Path
+
+import pytest
+
+
+def append_ledger_entry(ledger_path: Path, entry: dict) -> str:
+    """Append-only helper for LEDGER.jsonl; refuses to overwrite existing content."""
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(entry, sort_keys=True) + "\n"
+    with ledger_path.open("ab") as fh:
+        fh.write(line.encode("utf-8"))
+        fh.flush()
+        os.fsync(fh.fileno())
+    return hashlib.sha256(line.encode("utf-8")).hexdigest()
+
+
+def test_ledger_append_only_preserves_prior_lines(tmp_path: Path) -> None:
+    ledger = tmp_path / "LEDGER.jsonl"
+    h1 = append_ledger_entry(ledger, {"seq": 1, "scope": "1981-10-09_to_2026-10-09"})
+    h2 = append_ledger_entry(ledger, {"seq": 2, "scope": "rename_to_adpbetty_one_way_vault"})
+
+    lines = ledger.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert hashlib.sha256((lines[0] + "\n").encode("utf-8")).hexdigest() == h1
+    assert hashlib.sha256((lines[1] + "\n").encode("utf-8")).hexdigest() == h2
+
+
+def test_notes_index_does_not_mutate_ledger(tmp_path: Path) -> None:
+    ledger = tmp_path / "LEDGER.jsonl"
+    append_ledger_entry(ledger, {"seq": 1, "event": "baseline_sealed"})
+    before_bytes = ledger.read_bytes()
+    before_hash = hashlib.sha256(before_bytes).hexdigest()
+
+    notes_index = tmp_path / "NOTES_INDEX.jsonl"
+    notes_rows = [
+        {"year": y, "status": "pending_local_manifest", "ledger_ref_sha256": before_hash}
+        for y in range(2019, 2028)
+    ]
+    notes_index.write_text(
+        "\n".join(json.dumps(r) for r in notes_rows) + "\n",
+        encoding="utf-8",
+    )
+    os.chmod(notes_index, 0o440)
+
+    assert ledger.read_bytes() == before_bytes
+    assert stat.S_IMODE(notes_index.stat().st_mode) == 0o440
+
+
+def test_service_unit_enforces_offline_isolation() -> None:
+    unit_path = Path("adpbetty-seal.service")
+    if not unit_path.exists():
+        pytest.skip("adpbetty-seal.service not in current working tree")
+    content = unit_path.read_text(encoding="utf-8")
+    assert "PrivateNetwork=yes" in content
+    assert "IPAddressDeny=any" in content
+    assert "ReadOnlyPaths=/var/lib/adpbetty-vault/LEDGER.jsonl" in content
+#!/usr/bin/env python3
+"""Query identity_ledger.db for 90-day review deadlines in 2027 (read-only)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sqlite3
+from datetime import date, timedelta
+from pathlib import Path
+
+
+def query_deadlines(db_path: Path, as_of: date, window_days: int = 90) -> list[dict]:
+    if not db_path.exists():
+        raise FileNotFoundError(f"identity_ledger.db not found: {db_path}")
+
+    cutoff = (as_of + timedelta(days=window_days)).isoformat()
+    uri = f"file:{db_path.resolve()}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            """
+            SELECT claim_id, source_office, filed_date, review_due_date, status
+            FROM claims
+            WHERE review_due_date <= ?
+              AND status NOT IN ('CLOSED', 'PAID')
+            ORDER BY review_due_date ASC
+            """,
+            (cutoff,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check 90-day claim review deadlines.")
+    parser.add_argument("--db", type=Path, default=Path("/var/lib/adpbetty-vault/identity_ledger.db"))
+    parser.add_argument("--as-of", type=str, default=date.today().isoformat())
+    parser.add_argument("--window-days", type=int, default=90)
+    args = parser.parse_args()
+
+    due = query_deadlines(args.db, date.fromisoformat(args.as_of), args.window_days)
+    print(json.dumps({"as_of": args.as_of, "window_days": args.window_days, "due": due}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "adpbetty NOTES_INDEX entry",
+  "type": "object",
+  "required": ["year", "window", "ledger_untouched", "sha256_manifest", "notes"],
+  "properties": {
+    "year": { "type": "integer", "minimum": 2019, "maximum": 2027 },
+    "window": { "type": "string", "pattern": "^(2019|2020|2021|2022|2023|2024|2025|2026|2027)(-Q[1-4])?$" },
+    "ledger_untouched": { "type": "boolean", "const": true },
+    "sha256_manifest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "notes": { "type": "array", "items": { "type": "string" } }
+  }
+}
+{"year":2019,"window":"2019","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000000000000","notes":["annual background/records manifest placeholder"]}
+{"year":2020,"window":"2020","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000000000000","notes":["annual background/records manifest placeholder"]}
+{"year":2021,"window":"2021","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000000000000","notes":["annual background/records manifest placeholder"]}
+{"year":2022,"window":"2022","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000000000000","notes":["annual background/records manifest placeholder"]}
+{"year":2023,"window":"2023","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000000000000","notes":["annual background/records manifest placeholder"]}
+{"year":2024,"window":"2024","ledger_untouched":true,"sha256_manifest":"0000000000000000000000000000000000000000000000000000000
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -27377,65 +27840,4 @@ def prepend_header_to_text(content: str, language: str, header_block: str) -> st
     idx = find_insertion_offset(content, language)
     prefix = content[:idx]
     suffix = content[idx:].lstrip("\r\n")
-    if prefix and not prefix.endswith("\n"):
-        prefix += "\n"
-    if suffix:
-        return f"{prefix}{header_block}{suffix}\n"
-    return f"{prefix}{header_block.rstrip()}\n"
-
-
-def iter_target_files(root: Path, exclude_dirs: set[str]) -> list[tuple[Path, str]]:
-    targets: list[tuple[Path, str]] = []
-    if root.is_file():
-        lang = EXTENSION_TO_LANGUAGE.get(root.suffix.lower())
-        return [(root, lang)] if lang else []
-
-    for dirpath, dirnames, filenames in os_walk_sorted(root, exclude_dirs):
-        _ = dirpath
-        dirnames[:] = [d for d in dirnames if d not in exclude_dirs and not (Path(dirpath) / d).is_symlink()]
-        for fname in sorted(filenames):
-            fpath = Path(dirpath) / fname
-            if fpath.is_symlink() or not fpath.is_file():
-                continue
-            lang = EXTENSION_TO_LANGUAGE.get(fpath.suffix.lower())
-            if lang:
-                targets.append((fpath, lang))
-    return targets
-
-
-def os_walk_sorted(root: Path, exclude_dirs: set[str]):
-    import os
-
-    for current_root, dirs, files in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if d not in exclude_dirs)
-        yield current_root, dirs, files
-
-
-def process_directory(
-    root: Path,
-    license_type: str,
-    year: int,
-    holder: str,
-    exclude_dirs: set[str],
-    dry_run: bool = False,
-    check_only: bool = False,
-) -> tuple[int, int]:
-    header_lines = build_header_lines(license_type=license_type, year=year, holder=holder)
-    updated_count = 0
-    skipped_count = 0
-
-    for fpath, language in iter_target_files(root, exclude_dirs):
-        raw_content = fpath.read_text(encoding="utf-8")
-        if is_already_licensed(raw_content):
-            skipped_count += 1
-            print(f"[SKIP] Already licensed: {fpath}")
-            continue
-
-        header_block = format_header_for_language(language, header_lines)
-        new_content = prepend_header_to_text(raw_content, language, header_block)
-        updated_count += 1
-
-        if dry_run or check_only:
-            mode_label = "CHECK" if check_only else "DRY-RUN"
-            print(f"[{mode_label}] Missing header: {fpath}")
-        2.Res
+    if prefix and not prefix.endswit
